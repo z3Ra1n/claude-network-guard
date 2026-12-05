@@ -154,7 +154,7 @@ Read [detailed boundaries](BOUNDARIES.md) (Chinese). No promise of zero leakage,
 | 0.9.3 approval of a rotating exit group | 0.9.3 on device: 2 rotating exits approved, USB site window and start self-test passed |
 | 0.9.3 user decision on a new exit outside the group | Implemented; not yet seen on device |
 | Cleanup after stop, return to normal mode | 0.9.3 on device (leftover protected processes are ended before rules are removed) |
-| USB disconnect/recovery (pause-then-release since 0.9.1) | Historical testing; new flow and full 0.9.3 capture pending |
+| USB disconnect/recovery (pause-then-release since 0.9.1) | 0.9.3 on device: cut within about 1 s of unplugging; after replugging, check, pause, self-test and release passed, exit still in the approved group. Full 0.9.3 capture pending |
 | Old relay port, orphan cleanup, install rollback, component build check | Upgrade and build check exercised in repeated installs; rest pending |
 | Real exit change, sleep/wake, reboot, extended runs, native IPv6 | Not fully verified |
 | Real cross-border roaming, other carriers and plans | Not verified; no Singapore exit guarantee |
