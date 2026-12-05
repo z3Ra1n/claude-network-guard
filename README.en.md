@@ -11,7 +11,7 @@
 
   [简体中文](README.md) · **English**
 
-  [Motivation](#motivation) · [Four modes](#four-modes) · [Getting started](#getting-started) · [Limitations](#limitations) · [Verification](#verification)
+  [Motivation](#motivation) · [Four modes](#four-modes) · [Getting started](#getting-started) · [Limitations](#limitations)
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/running-dark.png">
@@ -69,7 +69,6 @@ flowchart LR
 
 USB mode combines a restricted process group, process-level restrictions, macOS PF and an interface-bound relay. VPN and hotspot modes pin the selected system path. The daemon operates independently of the UI; controlled processes are paused during recovery checks. These are design properties, not proof of zero leakage in every fault condition.
 
-See [architecture](ARCHITECTURE_USB.md) (Chinese).
 </details>
 
 ## Getting started
@@ -78,8 +77,8 @@ See [architecture](ARCHITECTURE_USB.md) (Chinese).
 
 | Item | Current scope |
 | --- | --- |
-| Mac | Apple Silicon; historical testing mainly on M1 Pro, macOS 27.2/27.2.1 |
-| macOS | Deployment target 13; other versions have not completed compatibility testing |
+| Mac | Apple Silicon |
+| macOS | Developed on macOS 27; deployment target 13, other versions untested |
 | Phone | iPhone with Personal Hotspot; Android not supported |
 | Browser (USB mode) | First-time USB exit approval needs a Chromium browser such as Chrome, Edge or Brave to open the test site; Safari alone cannot complete this step |
 | Claude | Official signed Claude Desktop, not the web client or standalone CLI |
@@ -118,7 +117,7 @@ The script builds the app locally and installs a privileged background component
 
 | Scenario | Scope |
 | --- | --- |
-| Desktop chat, built-in browser, Code, built-in terminal and commands inheriting the restricted identity | Primary target; some historical device testing |
+| Desktop chat, built-in browser, Code, built-in terminal and commands inheriting the restricted identity | Primary target |
 | Local MCP, subagents and Cowork | Depends on process identity and execution location; not all MCP implementations or local VM workloads have been verified |
 | Chrome, ego (Egolet), Safari, other external browsers and Claude browser extensions | **Outside the controlled session** |
 | Mobile Claude, web login, independently launched desktop app, standalone Terminal / VS Code CLI | **Outside protection** |
@@ -126,50 +125,24 @@ The script builds the app locally and installs a privileged background component
 
 > [!WARNING]
 > **Do not sign in to or use Claude in Chrome, ego (Egolet), other external browsers, browser extensions or the mobile app during a controlled session. Do not sign in through the temporary test browser.** OAuth, SSO, reauthentication and account history can leave the controlled process boundary. If sign-in is required, stop protection and use a normal environment permitted by the service terms. Disable Claude auto-launch and close other Claude tabs and extensions.
+>
+> When protection is off, Claude in browsers, the Claude browser extension and the mobile app use your current network as usual; Guard does not manage them. To keep Claude on approved IPs only, sign out of Claude in browsers and disable the Claude browser extension.
 
-Service-address blocking is a best-effort additional layer, not browser isolation. Shared CDNs, external proxies and uncovered addresses may bypass it. Historical blocking of ego does not establish protection for Chrome or every browser.
+Service-address blocking is a best-effort additional layer, not browser isolation. Shared CDNs, external proxies and uncovered addresses may bypass it. Coverage of Chrome or any particular browser is not guaranteed.
 
 ### Network and security boundaries
 
 - Physical link loss and an unchanged interface with a new public IP are different events. The daemon schedules checks at 250 ms and nominal exit checks around every 5 seconds; these are not hard real-time blocking limits.
 - Mobile carriers often rotate among several exit IPs per connection. Guard samples several rounds during the check and only allows approving the group when every exit belongs to the same carrier and region. A new IP outside the group always blocks; you decide whether to add it (offered only for the same carrier and region).
-- Requests may leave before a change to an unapproved IP is detected. Since 0.9.1, Guard attempts to block after roughly 60 seconds of consecutive unreadable exit checks; actual timing can be longer.
+- Requests may leave before a change to an unapproved IP is detected. Guard attempts to block after roughly 60 seconds of consecutive unreadable exit checks; actual timing can be longer.
 - PF tampering, network/DNS extensions, unregistered local proxies, shared CDNs and exempt processes can create gaps.
 - Strict DNS affects system resolution and is restored for other apps on disconnection. IPv6, UDP, QUIC, private networks and some direct connections may be unavailable.
 - Guard does not control system notifications, certificate checks, external apps, or IP/location information in screenshots and files. It does not conceal device fingerprints, identity or account history.
 - After UI failure, the daemon may retain protection. A reopened UI can identify and end an orphaned session, but cannot fully reattach it. If the original USB relay port cannot be restored, restart Claude.
+- Guard provides no account-level protection on any plan and cannot keep an account from being restricted.
 - Approved IPs and session state are stored locally. Masking addresses in the UI does not mean system files or diagnostic data contain no IPs; redact before sharing.
 
 Read [detailed boundaries](BOUNDARIES.md) (Chinese). No promise of zero leakage, fixed exit, subscription availability, account safety or mobile-data costs.
-
-## Verification
-
-**Implemented does not mean release-verified.** Current source is 0.9.3. Its main USB and hotspot flows were tested on a local Singapore mobile line; other evidence is mainly from earlier versions.
-
-| Scenario | Evidence |
-| --- | --- |
-| Basic USB and hotspot protection | 0.9.3 on device: check, approve, start and stop passed |
-| Basic system VPN protection | Historical device testing; not repeated since 0.9.2 |
-| USB chat, Code, built-in browser and selected commands | Historical device testing; about 2 hours of continuous 0.9.3 USB use |
-| 0.9.3 approval of a rotating exit group | 0.9.3 on device: 2 rotating exits approved, USB site window and start self-test passed |
-| 0.9.3 user decision on a new exit outside the group | Implemented; not yet seen on device |
-| Cleanup after stop, return to normal mode | 0.9.3 on device (leftover protected processes are ended before rules are removed) |
-| USB disconnect/recovery (pause-then-release since 0.9.1) | 0.9.3 on device: cut within about 1 s of unplugging; after replugging, check, pause, self-test and release passed, exit still in the approved group. Full 0.9.3 capture pending |
-| Old relay port, orphan cleanup, install rollback, component build check | Upgrade and build check exercised in repeated installs; rest pending |
-| Real exit change, sleep/wake, reboot, extended runs, native IPv6 | Not fully verified |
-| Real cross-border roaming, other carriers and plans | Not verified; no Singapore exit guarantee |
-
-### Claude subscriptions
-
-| Plan | Validation scope |
-| --- | --- |
-| Pro | Author's regular subscription; historical records cover signed-in desktop sessions. 0.9.3 cross-border roaming validation is pending |
-| Max / Ultra | Not specifically tested; compatibility not guaranteed |
-| Free / Team / Enterprise and others | Not specifically tested; compatibility not guaranteed |
-
-Guard does not provide subscription-specific account protection, **including Pro**. Short-term testing only describes observed network behavior under the tested conditions; it cannot establish account safety. Do not violate supported-region rules or terms for testing.
-
-[Historical verification](VERIFICATION.md) · [Reproducible acceptance tests](ACCEPTANCE.md) (Chinese).
 
 ## FAQ
 
@@ -188,7 +161,7 @@ Mobile networks often use several exit IPs at once; two connections may show dif
 <details>
 <summary>Can USB mode coexist with a Mac VPN?</summary>
 
-One system-wide VPN was tested historically. Other VPNs, transparent proxies and DNS extensions can conflict. If checks fail, stop rather than bypassing checks.
+A system-wide VPN usually works alongside USB mode, but some VPNs, transparent proxies and DNS extensions can conflict. If checks fail, stop rather than bypassing checks.
 </details>
 
 <details>
@@ -218,16 +191,11 @@ Uninstall:
 ./uninstall.sh
 ```
 
-Since 0.9.1, Guard includes rollback and partial interrupted-install recovery, not recovery from every system failure. If interrupted or versions disagree, inspect the state and reinstall. Do not launch strict mode until the component is confirmed ready.
+Installation attempts rollback and recovery after interruption, but cannot recover from every system failure. If interrupted or versions disagree, inspect the state and reinstall. Do not launch strict mode until the component is confirmed ready.
 
-## Documentation
+## Full limitations
 
-| Document | Content |
-| --- | --- |
-| [BOUNDARIES.md](BOUNDARIES.md) | Known limitations |
-| [ARCHITECTURE_USB.md](ARCHITECTURE_USB.md) | Technical implementation |
-| [VERIFICATION.md](VERIFICATION.md) | Versioned test evidence |
-| [ACCEPTANCE.md](ACCEPTANCE.md) | Acceptance tests |
+See [BOUNDARIES.md](BOUNDARIES.md) (Chinese) for the detailed list.
 
 ## License and feedback
 

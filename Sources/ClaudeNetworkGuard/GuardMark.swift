@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 标志：盾牌里站着一个陶土色的像素小家伙。图标脚本 scripts/make-icon.swift 用的是同一套形状。
+/// 标志：盾牌里站着一个陶土色的像素小家伙。App 图标用的是同一套形状。
 enum MarkShape {
     /// # 身体，E 眼睛。
     static let buddy = [

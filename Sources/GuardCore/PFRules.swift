@@ -1,6 +1,6 @@
 import Foundation
 
-/// 生成 PF 规则。实测结论（macOS 27.2，见 ARCHITECTURE_USB.md）：
+/// 生成 PF 规则。在 macOS 27.2 上确认过的行为：
 /// - TCP 可按组归属；UDP 在有内容过滤器的系统上归到 root，不能依赖 group 匹配。
 /// - route-to + NAT 必须使用 if-bound 状态，否则后续包会回到默认网卡。
 public struct PFRules: Equatable, Sendable {
