@@ -18,14 +18,14 @@ App（界面，普通权限）──Unix 套接字──► guardnetd（root，l
 | `guardnetd` | 装载/核对/撤销规则，监视线路、进程和套接字。任何不确定都转为「断网」，恢复必须由用户触发 |
 | `guardrelay` | SOCKS5 + HTTP 代理，套接字绑定 USB 网卡，域名在 USB 上自行解析。只有受限组能连接 |
 | `guardcheck` | 在受限组内主动尝试从其他线路联网，输出证据 |
-| `guardwatch` | VPN / 热点会话的心跳守护 |
+| `guardwatch` | 旧版兼容的心跳守护。当前 VPN / 热点保护由 `guardnetd` 锁线（pin 模式），组件不可用时拒绝启动，不再走它 |
 
 ## 流量怎么走
 
 1. **Chromium / Electron**：以 `--proxy-server=http://` 启动，全部连接和 DNS 进入转发器，QUIC 和非代理 UDP 关闭。必须用 HTTP 代理：Claude 的代码会跳过 SOCKS 条目，导致 Claude Code 等下游不走代理。
 2. **进程级限制**（`guardrun` 在执行目标前调用 `sandbox_init`，子进程继承）：拒绝本机以外的 UDP 和 TCP 53（DNS 代理扩展在 PF 之前接管它）；拒绝把联网交给 nsurlsessiond 和 WebKit 网络进程。应用 `Frameworks` 里的 Helper 用 `(with no-sandbox)` 豁免，因为两层沙箱不能叠加、它们自带沙箱；`sandbox-exec`、`ps`、`top` 同样豁免。自带 App Sandbox 的应用不能套用，改为临时封锁默认线路 QUIC。
-3. **命令行工具、MCP、Cowork**：设置代理环境变量；不遵守代理的 TCP 由 PF `route-to` 改道到 USB 并 NAT。Cowork 虚拟机的网络由 Claude 主进程内的 gVisor 转发（日志 `networkMode=gvisor`），因此本来就在隔离组内。
-4. **兜底**：受限组除本机和 USB 外的 TCP、IPv6、局域网一律拒绝；指向本机的系统代理端口对受限组关闭。
+3. **命令行工具、MCP、Cowork**：设置代理环境变量；不遵守代理的 TCP 由 PF `route-to` 改道到 USB 并 NAT。Cowork 虚拟机的网络由 Claude 主进程内的 gVisor 转发（日志 `networkMode=gvisor`），按日志推断它在隔离组内，本机虚拟机 Cowork 尚未实测。
+4. **兜底**（数据线模式）：受限组除本机和 USB 外的 TCP、IPv6、局域网一律拒绝。VPN / 热点模式放行所选网卡上的组内 IPv4，该网卡上的局域网地址不受白名单约束；指向本机的系统代理端口对受限组关闭。
 5. **审计**（0.25 秒一次）：组外代办进程的外部连接、组内遗漏的 UDP，按单个套接字封锁，不结束进程；套接字关闭后规则消失。
 6. **锁死模式**：进程级限制再拒绝本机以外的 TCP 和系统 DNS，只剩转发器。不依赖 PF。
 
@@ -62,7 +62,7 @@ App（界面，普通权限）──Unix 套接字──► guardnetd（root，l
 - 透明代理类网络扩展可在套接字层接管转发器与组内连接，PF 看不到。
 - 不覆盖系统服务代办的请求：外部浏览器、推送、证书吊销检查（trustd）、ICMP。
 - Chromium 网络 Helper 不在进程级限制内，其 UDP 靠启动参数关闭、审计复核。
-- 具有 root 权限的软件可以清空防火墙：约 0.3–1 秒内发现并断网通知，空窗里不遵守代理的程序可能漏出 1–3 个请求；走转发器的流量和锁死模式不受影响。
+- 具有 root 权限的软件可以清空防火墙：由周期核对发现并断网通知（历史实测约 0.3–1 秒，不是固定保证），空窗里不遵守代理的程序可能漏出 1–3 个请求；走转发器的流量和锁死模式不受影响。
 - 受限组内执行 `sudo` 会被拒绝（否则可脱离隔离组）。
 - 仅使用 IPv4。
 

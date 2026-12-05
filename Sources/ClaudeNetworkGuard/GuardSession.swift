@@ -79,11 +79,23 @@ final class GuardSession: ObservableObject {
     @Published var proofAt: Date?
     @Published var usbExit: LineExit?
     @Published var otherExit: LineExit?
+    /// USB 自检时算作 USB 的那组出口。
+    @Published var usbExits: Set<String> = []
     /// 本次会话由内核按应用锁定线路（VPN / 热点模式），断线瞬间即无法联网。
     @Published private(set) var kernelLocked = false
     /// 启动前的检查、用户认可过的 IP、在哪个 IP 上打开过检测网站。
     @Published private(set) var lineCheck: LineCheck?
     @Published private(set) var approved = ApprovedLine.load()
+    /// 启动或恢复时看到的、不在认可那组里的出口 IP，等用户判断要不要放行。
+    struct PendingExit: Equatable {
+        let mode: NativeProtectionMode
+        let addresses: [String]
+        let carrier: String?
+        let country: String?
+        /// 和认可的那组同一运营商、同一地区。不是的话不允许放行。
+        let sameLine: Bool
+    }
+    @Published private(set) var pendingExit: PendingExit?
     @Published private(set) var siteOpenedFor: String?
     @Published private(set) var probe: ServiceProbe?
     @Published private(set) var probing = false
@@ -149,14 +161,22 @@ final class GuardSession: ObservableObject {
                 await isolation.refresh()
                 lineCheck = await LineCheck.usb(lines: isolation.lines.map(\.interface), region: selectedRegion)
             } else {
-                let report = await network.report(using: diagnostics, enrich: true, requiredRegion: selectedRegion)
-                _ = publish(report)
+                var report = await network.report(using: diagnostics, enrich: true, requiredRegion: selectedRegion)
                 var check = LineCheck(mode: mode, date: report.date, address: report.exits[.v4]?.address, country: report.exits[.v4]?.country,
                                       problem: report.failure?.explanation)
                 if mode != .current {
-                    do { _ = try await NativeProtectionPolicy.inspect(mode) }
+                    do {
+                        // 手机运营商常同时用几个出口：多读几轮把这组都找出来，全部同一运营商、同一地区才算通过。
+                        let evidence = try await NativeProtectionPolicy.inspect(mode)
+                        let group = await ExitGroup.sample(interface: evidence.interface)
+                        let base = report.failure == .inconsistentProbes ? nil : report.failure?.explanation
+                        check.apply(group, region: selectedRegion, missing: "没读到公网 IP。")
+                        if check.problem == nil { check.problem = base }
+                        report.exits[.v4]?.accept(Set(group.addresses))
+                    }
                     catch { check.problem = (error as? NativeProtectionPolicy.RequirementError)?.reason ?? "没法确认当前是所选线路。" }
                 }
+                _ = publish(report)
                 lineCheck = check
             }
             recordEntry("检查\(mode.rawValue) · " + (lineCheck?.problem ?? "通过"))
@@ -171,6 +191,48 @@ final class GuardSession: ObservableObject {
         return approved.contains { $0.covers(mode, address, now: Date()) }
     }
 
+    /// 现在有效的那组认可。
+    func approvedLine(_ mode: NativeProtectionMode) -> ApprovedLine? {
+        let now = Date()
+        return approved.first { $0.complete && $0.mode == mode.rawValue && now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) < ApprovedLine.lifetime }
+    }
+
+    func approvedGroup(_ mode: NativeProtectionMode) -> [String]? { approvedLine(mode)?.group }
+
+    /// 启动、恢复前从所选线路再采样一次出口：全部在认可的那组里才放行。
+    /// 有组外的新 IP 就记下来交给用户判断（同运营商、同地区才允许放行），返回原因。
+    func checkGroup(_ mode: NativeProtectionMode, interface: String?) async -> String? {
+        guard let line = approvedLine(mode) else { return "这条线路的 IP 还没认可。请先在「首页」检查线路、看网站、认可。" }
+        let group = await ExitGroup.sample(interface: interface, rounds: 2)
+        guard !group.items.isEmpty else { return "没读到公网 IP，请检查信号后再试。" }
+        let fresh = group.items.filter { !line.group.contains($0.address) }
+        guard !fresh.isEmpty else {
+            if pendingExit?.mode == mode { pendingExit = nil }
+            return nil
+        }
+        let sample = ExitGroup(items: fresh, readings: 2)
+        let same = sample.sameLine(asn: line.asn, country: line.country)
+        pendingExit = PendingExit(mode: mode, addresses: fresh.map(\.address), carrier: sample.carrier ?? fresh.first?.asn,
+                                  country: sample.country ?? fresh.first?.country, sameLine: same)
+        recordEntry("看到 \(fresh.count) 个没认可过的出口 IP" + (same ? "（同运营商、同地区，等你决定）" : "（运营商或地区不同，不能放行）"))
+        return same
+            ? "出现了 \(fresh.count) 个没认可过的出口 IP，和你认可的那组是同一运营商、同一地区。要不要放行由你决定，放行后再试一次。"
+            : "出现了不属于同一运营商或同一地区的出口 IP，不能放行。请停止保护，重新检查线路。"
+    }
+
+    /// 用户决定放行刚才看到的新 IP：加进认可的那组（只允许同运营商、同地区）。
+    func allowPendingExit() {
+        guard let pending = pendingExit, pending.sameLine, let index = approved.firstIndex(where: { $0.complete && $0.mode == pending.mode.rawValue }) else { return }
+        var line = approved[index]
+        line.addresses = Array(Set(line.group + pending.addresses)).sorted()
+        approved[index] = line
+        ApprovedLine.save(approved)
+        pendingExit = nil
+        recordEntry("已放行 \(pending.addresses.count) 个新出口 IP（\(pending.mode.rawValue)）")
+    }
+
+    func dismissPendingExit() { pendingExit = nil }
+
     /// 当前可以认可的 IP：检查通过，并且在这个 IP 上打开过检测网站。
     var approvable: String? {
         guard protectionMode != .current, let check = lineCheck, check.usable(for: protectionMode, now: Date()), let address = check.address,
@@ -180,9 +242,13 @@ final class GuardSession: ObservableObject {
 
     func approveLine() {
         guard let address = approvable else { return }
-        approved = approved.filter { $0.mode != protectionMode.rawValue } + [ApprovedLine(mode: protectionMode.rawValue, address: address, date: Date())]
+        guard let check = lineCheck else { return }
+        // 整组认可：检查时看到的全部出口（已确认同一运营商、同一地区）。
+        approved = approved.filter { $0.mode != protectionMode.rawValue } + [ApprovedLine(mode: protectionMode.rawValue, address: address, date: Date(),
+            addresses: check.group, asn: check.asn, carrier: check.carrier, country: check.country)]
         ApprovedLine.save(approved)
-        recordEntry("已认可\(protectionMode.rawValue)的 IP")
+        pendingExit = nil
+        recordEntry("已认可\(protectionMode.rawValue)的 \(check.group.count) 个出口 IP")
     }
 
     func revokeLine() {
@@ -211,7 +277,7 @@ final class GuardSession: ObservableObject {
             case .current: interface = nil
             case .vpn, .hotspot: interface = try await NativeProtectionPolicy.inspect(check.mode).interface
             }
-            guard await LineExit.read(interface: interface)?.address == check.address else { return (nil, "公网 IP 和刚才检查的不一样了，请重新检查。") }
+            guard check.contains(await LineExit.read(interface: interface)?.address) else { return (nil, "公网 IP 不在刚才检查到的那组里了，请重新检查。") }
             return (interface, nil)
         } catch { return (nil, (error as? NativeProtectionPolicy.RequirementError)?.reason ?? "没法确认当前是所选线路。") }
     }
@@ -223,7 +289,7 @@ final class GuardSession: ObservableObject {
             let line = await confirmLine(check)
             if let problem = line.problem { thirdPartyNote = "没有连 Claude：" + problem }
             else {
-                let result = await ServiceProbe.run(interface: line.interface, expected: address)
+                let result = await ServiceProbe.run(interface: line.interface, expected: address, group: check.group)
                 probe = result
                 recordEntry("试连 Claude · \(check.mode.rawValue) · " + result.text)
             }
@@ -336,7 +402,8 @@ final class GuardSession: ObservableObject {
                     finishNative("启动已取消", "没有打开 Claude。")
                     return
                 }
-                let report = await network.report(using: diagnostics, enrich: true, requiredRegion: selectedRegion)
+                var report = await network.report(using: diagnostics, enrich: true, requiredRegion: selectedRegion)
+                report.exits[.v4]?.accept(Set(approvedGroup(mode) ?? []))
                 guard startRevision == eventRevision else {
                     var changed = report
                     changed.change = .routeChanged
@@ -344,13 +411,16 @@ final class GuardSession: ObservableObject {
                     throw NativeNetworkMonitor.Failure.routeChanged
                 }
                 publish(report)
-                if let failure = report.failure { throw failure }
+                // 来源说法不一交给下面的整组核对：在认可的那组里轮换是正常的，组外的新 IP 交给用户判断。
+                if let failure = report.failure, failure != .inconsistentProbes { throw failure }
                 guard monitoredRun == run else { return }
-                guard isApproved(mode, report.exits[.v4]?.address) else {
-                    finishNative("这个 IP 还没认可", "没有打开 Claude。请在「首页」检查线路，去网站看过后点“认可这个 IP”。")
+                if let problem = await checkGroup(mode, interface: initialMode.interface) {
+                    finishNative("出口 IP 不在认可的那组里", "没有打开 Claude。" + problem)
                     return
                 }
-                let baseline = NativeNetworkMonitor.Baseline(routes: report.routes, exits: report.exits, ipv4Only: isolation.ready)
+                guard monitoredRun == run, !stopping else { return }
+                var baseline = NativeNetworkMonitor.Baseline(routes: report.routes, exits: report.exits, ipv4Only: isolation.ready)
+                baseline.allowed = Set(approvedGroup(mode) ?? [])
                 let serviceTargets = await NativeProtectionPolicy.serviceTargets(selection.serviceHosts)
                 guard selection.serviceHosts.isEmpty || !serviceTargets.isEmpty else {
                     throw NativeProtectionPolicy.RequirementError(reason: "没有取得可复核的 Claude 服务地址。")
@@ -548,6 +618,7 @@ final class GuardSession: ObservableObject {
             guard !sleeping && Date() >= settleUntil, checkedEvent != eventRevision || clock.now >= due else { continue }
             let sampledEvent = eventRevision
             var report = await network.report(using: diagnostics, enrich: false, requiredRegion: region)
+            report.exits[.v4]?.accept(baseline.allowed)
             guard !Task.isCancelled && monitoredRun == run && !stopping else { return }
             guard !sleeping else { continue }
             if sampledEvent != eventRevision {
@@ -678,14 +749,20 @@ final class GuardSession: ObservableObject {
     private struct PinFailure: Error { let reason: String }
 
     /// 锁线、确认锁住的就是认可的 IP、确认拦截生效。任一项不成立就先断网再报错。
-    private func lockPin(_ selection: TargetProfile, interface: String, address: String?) async throws {
-        guard let address, isApproved(protectionMode, address) else { throw PinFailure(reason: "这个 IP 还没认可。") }
+    private func lockPin(_ selection: TargetProfile, interface: String, address: String?, wanted: () -> Bool = { true }) async throws {
+        // 刚才那次读数可能碰巧是组内另一个出口；只要这条线路有有效的整组认可就行（组外的新 IP 已由 checkGroup 拦下）。
+        guard let line = approvedLine(protectionMode) else { throw PinFailure(reason: "这个 IP 还没认可。") }
+        let address = address.flatMap { line.group.contains($0) ? $0 : nil } ?? line.address
         guard let allowed = isolation.allowed else { throw PinFailure(reason: "允许的内网地址写得不对，请在「设置」里修改。") }
-        _ = try await IsolationModel.command(.init(.arm, mode: .pin, interface: interface, domains: selection.serviceHosts,
-                                                   confined: selection.canConfine, expectedExit: address, allowed: allowed.map(\.text), hold: true))
-        guard await LineExit.read(interface: interface)?.address == address else {
-            _ = try? await IsolationModel.command(.init(.block))
-            throw PinFailure(reason: "锁线后读到的公网 IP 和认可的不一样。")
+        // 只断自己这场会话：取消后或新会话开始后，迟到的任务不能去动后台当前的会话。
+        func blockIfOurs() async { if wanted() { _ = try? await IsolationModel.command(.init(.block)) } }
+        guard wanted() else { throw PinFailure(reason: "会话已经结束或换掉，没有改动保护。") }
+        let group = approvedGroup(protectionMode) ?? [address]
+        let armed = try await IsolationModel.command(.init(.arm, mode: .pin, interface: interface, domains: selection.serviceHosts,
+                                                   confined: selection.canConfine, expectedExit: address, expectedExits: group, allowed: allowed.map(\.text), hold: true))
+        guard let locked = await LineExit.read(interface: interface)?.address, group.contains(locked) else {
+            await blockIfOurs()
+            throw PinFailure(reason: "锁线后读到的公网 IP 不在认可的那组里。")
         }
         await isolation.refresh()
         for _ in 0..<12 where !selection.serviceHosts.isEmpty && isolation.status?.shield?.verified != true {
@@ -693,13 +770,18 @@ final class GuardSession: ObservableObject {
             await isolation.refresh()
         }
         guard isolation.status?.state == .armed, selection.serviceHosts.isEmpty || isolation.status?.shield?.verified == true else {
-            _ = try? await IsolationModel.command(.init(.block))
+            await blockIfOurs()
             throw PinFailure(reason: "没能确认拦截已经生效。")
         }
         // 全部检查通过：恢复时被暂停的 Claude 现在才继续运行。
-        do { _ = try await IsolationModel.command(.init(.resume)) } catch {
-            _ = try? await IsolationModel.command(.init(.block))
-            throw PinFailure(reason: "没能让 Claude 继续运行，已保持断网。")
+        guard !stopping, wanted() else {
+            throw PinFailure(reason: "已取消，Claude 仍然断网。")
+        }
+        // 后台只认同一次 arm 的编号；检查中又断线或超时会被拒绝。回复必须仍是生效、未暂停。
+        let resumed = try? await IsolationModel.command(.init(.resume, holdID: armed.holdID))
+        guard let resumed, resumed.state == .armed, resumed.held != true else {
+            await blockIfOurs()
+            throw PinFailure(reason: "检查期间线路或状态变了，没能让 Claude 继续运行，已保持断网。")
         }
     }
 
@@ -748,20 +830,24 @@ final class GuardSession: ObservableObject {
                 guard monitoredRun == run, !stopping else { return }
                 // IP 没变时沿用之前查到的运营商。
                 if report.exits[.v4]?.address == networkReport?.exits[.v4]?.address { report.owner = networkReport?.owner }
+                report.exits[.v4]?.accept(Set(approvedGroup(mode) ?? []))
                 publish(report)
-                if let failure = report.failure { throw PinFailure(reason: failure.explanation) }
-                guard isApproved(mode, report.exits[.v4]?.address) else {
-                    throw PinFailure(reason: "现在的公网 IP 没有认可过。请先在「首页」检查线路、看网站、认可，再恢复。")
-                }
+                if let failure = report.failure, failure != .inconsistentProbes { throw PinFailure(reason: failure.explanation) }
+                if let problem = await checkGroup(mode, interface: first.interface) { throw PinFailure(reason: problem) }
+                guard monitoredRun == run, !stopping else { return }
                 let evidence = try await NativeProtectionPolicy.inspect(mode, dnsTargets: NativeProtectionPolicy.defaultDNSTargets())
                 guard evidence.matches(first), await network.routes() == report.routes else { throw PinFailure(reason: "检查期间线路又变了。") }
                 guard monitoredRun == run, !stopping else { return }
-                try await lockPin(selection, interface: evidence.interface, address: report.exits[.v4]?.address)
+                try await lockPin(selection, interface: evidence.interface, address: report.exits[.v4]?.address,
+                                  wanted: { self.monitoredRun == run })
                 guard monitoredRun == run, !stopping else {
-                    _ = try? await IsolationModel.command(.init(.block))
+                    // 会话已换掉时不碰后台（那是新会话）；同一会话正在停止时才断网。
+                    if monitoredRun == run { _ = try? await IsolationModel.command(.init(.block)) }
                     return
                 }
-                pinContext = (NativeNetworkMonitor.Baseline(routes: report.routes, exits: report.exits, ipv4Only: true), evidence)
+                var baseline = NativeNetworkMonitor.Baseline(routes: report.routes, exits: report.exits, ipv4Only: true)
+                baseline.allowed = Set(approvedGroup(mode) ?? [])
+                pinContext = (baseline, evidence)
                 recovering = false
                 lineCut = false
                 setState("线路已恢复", "重新检查已通过，Claude 可以继续联网。")
@@ -964,7 +1050,7 @@ final class GuardSession: ObservableObject {
         if let mode { protectionMode = mode }
         lineCheck = check
         siteOpenedFor = seen ? check?.address : nil
-        approved = isApproved ? [ApprovedLine(mode: protectionMode.rawValue, address: check?.address ?? "", date: Date())] : []
+        approved = isApproved ? [ApprovedLine(mode: protectionMode.rawValue, address: check?.address ?? "", date: Date(), asn: check?.asn ?? "64500", country: check?.country ?? "SG")] : []
         monitoredApp = app
         active = app != nil
         usbSession = usb

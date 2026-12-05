@@ -9,14 +9,15 @@ import SystemConfiguration
 
 struct Refusal: Error { let code: String; init(_ code: String) { self.code = code } }
 
-func run(_ path: String, _ arguments: [String], input: String? = nil) -> (status: Int32, output: String) {
+/// errors 为 false 时只收标准输出，丢弃诊断文字（回读规则时用，避免把提示当成残留规则）。
+func run(_ path: String, _ arguments: [String], input: String? = nil, errors: Bool = true) -> (status: Int32, output: String) {
     let process = Process()
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments
     process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
     process.standardOutput = output
-    process.standardError = output
+    process.standardError = errors ? output : FileHandle.nullDevice
     let feed = input.map { _ in Pipe() }
     process.standardInput = feed ?? FileHandle.nullDevice
     do { try process.run() } catch { return (-1, "") }
@@ -162,6 +163,12 @@ final class Daemon {
         var confined = false
         var shield: [String]? = nil
         var expectedExit: String? = nil
+        /// 认可的一组出口；旧版界面只给 expectedExit。
+        var expectedExits: [String]? = nil
+        var allowedExits: Set<String>? {
+            if let expectedExits, !expectedExits.isEmpty { return Set(expectedExits) }
+            return expectedExit.map { [$0] }
+        }
         var allowed: [String]? = nil
     }
 
@@ -182,6 +189,8 @@ final class Daemon {
     /// 恢复检查期间被暂停的受保护进程。检查全部通过才继续；转入断网、会话结束或超时也会继续（此时仍断网）。
     private var heldPIDs: Set<Int32> = []
     private var heldAt: Date?
+    /// 本次带暂停的 arm 的编号。只有带着同一编号、且仍处于生效状态的 resume 才放行，迟到或过期的请求一律拒绝。
+    private var holdID: String?
     private var reported: Set<String> = []
     private let strictDNS = StrictDNS()
     private var rulesGuardDNS = false
@@ -293,7 +302,14 @@ final class Daemon {
     private func perform(_ request: ControlRequest) throws {
         switch request.command {
         case .status: break
-        case .arm: try arm(request)
+        case .arm:
+            do { try arm(request) } catch {
+                // 恢复时已暂停了 Claude，却没能完成 arm：转入断网再让它继续（连不出去），不留在半暂停状态。
+                holdID = nil
+                status.holdID = nil
+                if !heldPIDs.isEmpty || heldAt != nil { enterBlocked(status.state == .blocked ? (status.reason ?? "arm_failed") : "arm_failed") }
+                throw error
+            }
         case .block: if session != nil { enterBlocked("user_blocked") }
         case .terminate:
             kill(ProcessAudit.members(of: gid, in: ProcessAudit.processes()), signal: SIGKILL)
@@ -301,17 +317,33 @@ final class Daemon {
             try release()
         case .release: try release()
         case .permit: try permit(request)
-        case .resume: resumeHeld()
+        case .resume: try resume(request)
         }
     }
 
     /// 暂停受保护组里所有进程。多扫几遍，接住暂停过程中刚派生出来的子进程。
-    private func holdMembers() {
-        for _ in 0..<5 {
+    /// 暂停受保护组里所有进程，并逐个确认真的停住了。确认后再复扫一遍：
+    /// 暂停前一刻刚派生的子进程也要停住；读不到状态又没有确认退出的进程算“没停住”。任何一个没停住就抛出，由调用方转入断网。
+    private func holdMembers() throws {
+        var settled = false
+        for _ in 0..<10 {
             let fresh = ProcessAudit.members(of: gid, in: ProcessAudit.processes()).map(\.pid).filter { $0 > 1 && !heldPIDs.contains($0) }
-            if fresh.isEmpty { break }
+            if fresh.isEmpty { settled = true; break }
             for pid in fresh { Darwin.kill(pid, SIGSTOP) }
             heldPIDs.formUnion(fresh)
+            var pending = heldPIDs
+            for _ in 0..<50 where !pending.isEmpty {
+                pending = pending.filter { !ProcessAudit.haltedOrGone($0) }
+                if !pending.isEmpty { usleep(10_000) }
+            }
+            if !pending.isEmpty {
+                record("hold_failed", "有 \(pending.count) 个受保护进程没能确认暂停，保持断网")
+                throw Refusal("hold_failed")
+            }
+        }
+        guard settled else {
+            record("hold_failed", "受保护进程在暂停过程中不断派生新进程，保持断网")
+            throw Refusal("hold_failed")
         }
         guard !heldPIDs.isEmpty else { return }
         if heldAt == nil {
@@ -319,6 +351,16 @@ final class Daemon {
             record("hold", "恢复检查期间暂停了 \(heldPIDs.count) 个受保护进程，检查通过才继续")
         }
         status.held = true
+    }
+
+    /// 界面全部检查通过后才调用。必须是同一次 arm、仍在生效、没有超时；否则保持暂停或断网，并告诉界面没放行。
+    private func resume(_ request: ControlRequest) throws {
+        guard let holdID, request.holdID == holdID else { throw Refusal("resume_stale") }
+        guard status.state == .armed, session != nil else { throw Refusal("resume_stale") }
+        if let heldAt, Date().timeIntervalSince(heldAt) > 90 { enterBlocked("hold_timeout"); throw Refusal("resume_stale") }
+        self.holdID = nil
+        status.holdID = nil
+        resumeHeld()
     }
 
     private func resumeHeld() {
@@ -351,8 +393,9 @@ final class Daemon {
 
     private func release() throws {
         guard ProcessAudit.members(of: gid, in: ProcessAudit.processes()).isEmpty else { throw Refusal("members_running") }
-        if session != nil { record("released", "会话结束，已撤销全部规则") }
-        clear()
+        let had = session != nil
+        guard clear() else { throw Refusal("cleanup_incomplete") }
+        if had { record("released", "会话结束，已撤销全部规则") }
     }
 
     private func arm(_ request: ControlRequest) throws {
@@ -365,12 +408,23 @@ final class Daemon {
         guard let link = LinkState.read(interface) else { throw Refusal("line_missing") }
         // 已有成员时只允许在同一模式下恢复，避免把运行中的应用悄悄换线。
         if let session, !ProcessAudit.members(of: gid, in: ProcessAudit.processes()).isEmpty, session.mode != mode { throw Refusal("mode_mismatch") }
+        // 恢复时最先暂停已在运行的应用，并确认停住，之后才动转发器和规则：
+        // 转发器一旦在原端口监听，旧窗口就可能连上；界面完成自检和 IP 复核之前，它不能发出任何请求。
+        // 只要还有受保护进程在跑，就一律暂停，不依赖调用方记得带 hold；之后必须用同一编号 resume 才放行。
+        if request.hold == true || !ProcessAudit.members(of: gid, in: ProcessAudit.processes()).isEmpty {
+            holdID = UUID().uuidString
+            status.holdID = holdID
+            try holdMembers()
+        } else {
+            holdID = nil
+            status.holdID = nil
+        }
 
         var next: Session
         relay?.stop(); relay = nil; line = nil
         if mode == .usb {
             guard let usb = USBLine.read(interface) else { throw Refusal("not_iphone_usb") }
-            guard let path = defaultInterface(), path != interface else { throw Refusal("no_separate_path") }
+            // 只插 USB、Mac 没有别的网时也可以：受保护组的流量本来就只放行 USB。
             // 运行中的 Claude 指向启动时的端口（守护进程重启后由界面告知）。有成员时只能沿用它，不能悄悄换端口。
             let previous = request.relayPort ?? status.relayPort ?? 0
             let running = !ProcessAudit.members(of: gid, in: ProcessAudit.processes()).isEmpty
@@ -391,6 +445,11 @@ final class Daemon {
                            address: interface.hasPrefix("en") ? (link.ipv4 ?? "") : "", gateway: "", domains: [], confined: request.confined == true)
         }
         next.expectedExit = request.expectedExit.flatMap { AddressBlock($0)?.description }
+        if let group = request.expectedExits {
+            let parsed = group.compactMap { AddressBlock($0)?.description }
+            guard group.count <= 16, parsed.count == group.count else { throw Refusal("invalid_exit") }
+            next.expectedExits = Array(Set(parsed)).sorted()
+        }
         next.shield = domains
         next.allowed = allowed
         permitted = nil
@@ -400,8 +459,6 @@ final class Daemon {
         session = next
         status.mode = mode
         status.interface = interface
-        // 恢复时先暂停已在运行的应用：放行规则生效后、界面完成自检和 IP 复核之前，它不能发出任何请求。
-        if request.hold == true { holdMembers() }
         do {
             // 先拦保护外的程序，再放行受保护应用。
             try loadShield(armed: true)
@@ -514,11 +571,18 @@ final class Daemon {
             status.reason = reason
             record("blocked", reason)
         }
-        // 已经断网，暂停的进程可以继续运行（连不出去）。
+        // 已经断网，暂停的进程可以继续运行（连不出去）。迟到的 resume 不再有效。
+        holdID = nil
+        status.holdID = nil
         resumeHeld()
     }
 
-    private func clear() {
+    /// 撤销全部规则并回读确认。只有回读确认三组过滤规则和 NAT 都已清空，才发布 idle；
+    /// 确认不了就保持非空闲（cleanup_incomplete），界面仍提供“结束保护”重试，后台也会定期重试。
+    @discardableResult
+    private func clear() -> Bool {
+        holdID = nil
+        status.holdID = nil
         resumeHeld()
         permitted = nil
         relay?.stop()
@@ -531,10 +595,10 @@ final class Daemon {
         if let session, session.mode == .usb, !session.address.hasPrefix("127.") { _ = run("/sbin/pfctl", ["-q", "-k", session.address]) }
         if let token { _ = run("/sbin/pfctl", ["-q", "-X", token]) }
         token = nil
-        session = nil
-        loaded = ""
-        updateSocketBlocks([])
+        _ = run("/sbin/pfctl", ["-q", "-a", PFRules.socketAnchor, "-F", "rules"])
+        blockedSockets = []
         clearShield()
+        loaded = ""
         status.exitCheckedAt = nil
         status.confined = false
         status.quicFallback = false
@@ -542,17 +606,37 @@ final class Daemon {
         status.allowed = nil
         SegmentationOffload.restore()
         emptyTicks = 0
-        hadMembers = false
-        status.state = .idle
-        status.mode = nil
-        status.interface = nil
-        status.reason = nil
         status.relayPort = nil
         status.upload = 0
         status.download = 0
         status.redirected = 0
         status.protectedDomains = []
+        func empty(_ arguments: [String]) -> Bool {
+            let result = run("/sbin/pfctl", arguments, errors: false)
+            return result.status == 0 && result.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        let leftover = [PFRules.anchor, PFRules.socketAnchor, ServiceShield.anchor].filter { !empty(["-a", $0, "-sr"]) }.count
+            + (empty(["-a", PFRules.anchor, "-sn"]) ? 0 : 1)
+        guard leftover == 0 else {
+            // 不能报告已还原：保留一个占位会话，让状态保持非空闲，界面和后台都能重试。
+            if session == nil {
+                session = Session(mode: .usb, interface: "lo0", index: 0, addresses: [], address: "127.0.0.1", gateway: "127.0.0.1", domains: [])
+            }
+            status.state = .blocked
+            if status.reason != "cleanup_incomplete" {
+                status.reason = "cleanup_incomplete"
+                record("cleanup_incomplete", "撤销后回读仍有规则或无法读取（\(leftover) 处），会自动重试；也可以在 Guard 里再点结束，仍不行就重启 Mac")
+            }
+            return false
+        }
+        session = nil
+        hadMembers = false
+        status.state = .idle
+        status.mode = nil
+        status.interface = nil
+        status.reason = nil
         try? FileManager.default.removeItem(atPath: sessionFile)
+        return true
     }
 
     // MARK: 受保护域名的 DNS（macOS 标准的 /etc/resolver）
@@ -728,7 +812,7 @@ final class Daemon {
     // MARK: USB 公网地址核对
 
     private func checkExit() {
-        guard !checkingExit, status.state == .armed, let session, let expected = session.expectedExit else { return }
+        guard !checkingExit, status.state == .armed, let session, let expected = session.allowedExits else { return }
         checkingExit = true
         let interface = session.interface
         background.async { [weak self] in
@@ -738,7 +822,7 @@ final class Daemon {
                 return ServiceShield.exitAddress(in: String(cString: body)).flatMap { AddressBlock($0)?.description }
             }
             var address = read("1.1.1.1") ?? read("1.0.0.1")
-            if let first = address, first != expected {
+            if let first = address, !expected.contains(first) {
                 // 再确认一次，避免一次异常读数就断网。
                 Thread.sleep(forTimeInterval: 1)
                 address = read("1.0.0.1") ?? read("1.1.1.1") ?? first
@@ -746,7 +830,7 @@ final class Daemon {
             self?.queue.async {
                 guard let self else { return }
                 self.checkingExit = false
-                guard self.status.state == .armed, self.session?.interface == interface, self.session?.expectedExit == expected else { return }
+                guard self.status.state == .armed, self.session?.interface == interface, self.session?.allowedExits == expected else { return }
                 guard let address else {
                     self.exitFailures += 1
                     let since = self.exitUnknownSince ?? Date()
@@ -757,7 +841,8 @@ final class Daemon {
                 }
                 self.exitFailures = 0
                 self.exitUnknownSince = nil
-                if address == expected { self.status.exitCheckedAt = Date() } else { self.enterBlocked("exit_changed") }
+                // 只认用户认可过的那一组；组外的新 IP 即使同运营商同地区也断网，由用户判断要不要放行。
+                if expected.contains(address) { self.status.exitCheckedAt = Date() } else { self.enterBlocked("exit_changed") }
             }
         }
     }
@@ -775,12 +860,21 @@ final class Daemon {
     private func tick() {
         guard let session else { return }
         tickCount += 1
+        // 上次撤销没能确认：不再核对或重装规则，只是定期重试撤销（没有受保护进程时）。
+        if status.reason == "cleanup_incomplete" {
+            if tickCount % 20 == 0, ProcessAudit.members(of: gid, in: ProcessAudit.processes()).isEmpty, clear() {
+                record("released", "残留规则已撤销，恢复普通模式")
+            }
+            return
+        }
         // 界面迟迟没有完成恢复检查（例如界面崩溃）：转入断网，让暂停的进程继续，不放行。
         if let heldAt, Date().timeIntervalSince(heldAt) > 90 { enterBlocked("hold_timeout") }
         checkPermit()
         if status.state == .armed { checkLine(session) }
         if status.state == .armed, session.mode == .usb, relay?.alive != true { enterBlocked("relay_exited") }
         audit()
+        // audit 可能刚因为应用全部退出而撤销了会话：本轮到此为止，不能再把空规则当成“被篡改”重新装回去。
+        guard self.session != nil else { return }
         if tickCount % 4 == 0 { meter() }
         if tickCount % 4 == 0 { watchShield() }
         if tickCount % 240 == 0, status.state == .armed { refreshShieldAddresses() }
@@ -846,7 +940,7 @@ final class Daemon {
         guard !members.isEmpty else {
             // 应用已全部退出（含界面崩溃的情况）：过一会儿自动撤销规则，恢复普通模式。
             emptyTicks += 1
-            if emptyTicks >= (hadMembers ? 240 : 480) { record("released", "Claude 已退出，自动恢复普通模式"); clear() }
+            if emptyTicks >= (hadMembers ? 240 : 480), clear() { record("released", "Claude 已退出，自动恢复普通模式") }
             return
         }
         emptyTicks = 0

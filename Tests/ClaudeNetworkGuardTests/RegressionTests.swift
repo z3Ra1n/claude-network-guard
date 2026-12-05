@@ -44,5 +44,11 @@ final class RegressionTests: XCTestCase {
         XCTAssertFalse(proof(relay: "").passed(usb: "1.1.1.9", other: "2.2.2.9"))
         XCTAssertFalse(proof(quic: true).passed(usb: "1.1.1.9", other: "2.2.2.9"))
         XCTAssertFalse(proof(tcp: "").passed(usb: "1.1.1.9", other: "2.2.2.9"))
+        // 运营商轮换出口：自检时换到认可组里另一个出口也算 USB；组外或原线路出口仍然不行。
+        let group: Set<String> = ["1.1.1.9", "1.1.1.10"]
+        XCTAssertFalse(proof(tcp: "1.1.1.10").passed(usb: "1.1.1.9", other: "2.2.2.9"))
+        XCTAssertTrue(proof(tcp: "1.1.1.10", relay: "1.1.1.10").passed(usb: "1.1.1.9", other: "2.2.2.9", exits: group))
+        XCTAssertFalse(proof(tcp: "3.3.3.3").passed(usb: "1.1.1.9", other: "2.2.2.9", exits: group))
+        XCTAssertFalse(proof(tcp: "2.2.2.9").passed(usb: "1.1.1.9", other: "2.2.2.9", exits: group.union(["2.2.2.9"])))
     }
 }

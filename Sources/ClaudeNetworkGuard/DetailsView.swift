@@ -53,8 +53,8 @@ struct DetailsView: View {
 
     private var evidence: some View {
         Panel(title: "隔离自检", note: session.proofAt.map { "启动前以 Claude 的身份主动尝试从别的线路出去，全部失败才会打开。" + $0.formatted(date: .omitted, time: .standard) }, rows: true) {
-            if let proof = session.proof, let usb = session.usbExit, let other = session.otherExit {
-                ForEach(proof.rows(usb: usb.address, other: other.address)) { item in
+            if let proof = session.proof, let usb = session.usbExit {
+                ForEach(proof.rows(usb: usb.address, other: session.otherExit?.address ?? "", exits: session.usbExits)) { item in
                     StateRow(title: item.id, value: hideAddresses && item.detail.contains(where: \.isNumber) ? (item.passed ? "出口正确（地址已隐藏）" : "出口不对（地址已隐藏）") : item.detail,
                              tone: item.passed ? .positive : item.blocking ? .failed : .warning)
                 }

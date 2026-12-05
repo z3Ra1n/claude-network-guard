@@ -10,11 +10,17 @@
 python3 acceptance/usb.py --claude
 ```
 
+约 40 项，`--claude` 用独立数据目录启动 Claude Desktop 第二实例，不碰正在使用的实例，会消耗约 30 MB 流量。全部通过时退出码为 0。
+
+## 故障注入（仅维护者，仅隔离测试 Mac）
+
+`acceptance/faults.sh` 以 root 运行，会强杀守护进程和转发器、停用 USB 网卡、清空本项目规则，并**整体停用这台 Mac 的防火墙**（会影响其他软件的 PF 规则）。不要在日常使用的 Mac 上运行，也不要用真实账号。脚本要求显式设置 `GUARD_ISOLATED_TEST_MAC=1`，输出文件必须是一个还不存在的新路径：
+
 ```bash
-sudo bash acceptance/faults.sh "$USER" /tmp/faults.txt; cat /tmp/faults.txt
+sudo GUARD_ISOLATED_TEST_MAC=1 bash acceptance/faults.sh "$USER" ~/guard-faults-$(date +%s).txt
 ```
 
-第一条约 40 项，`--claude` 用独立数据目录启动 Claude Desktop 第二实例，不碰正在使用的实例，会消耗约 30 MB 流量。第二条依次强杀守护进程、强杀转发器、停用 USB 网卡、清空和关闭防火墙，并抓包。
+报告由你这个用户自己创建和写入（root 不按这个路径操作），只有你可读，出口地址只保留前两段。全部通过退出码为 0；任何一项失败（含其中嵌套的 `usb.py`）、抓包读取失败或正向对照没有抓到包，都为 1。过程记录放在 root 独占（0700）的随机目录；抓包文件单独放在一个随机目录，只对你的主组开放读取（供 `usb.py` 读）。两者结束后删除。
 
 ## 普通模式（第一阶段）
 

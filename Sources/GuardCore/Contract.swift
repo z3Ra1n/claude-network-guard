@@ -3,7 +3,9 @@ import Foundation
 
 /// 隔离组件与界面之间的约定。界面不参与执行：界面退出或崩溃后，守护进程和内核规则继续生效。
 public enum GuardContract {
-    public static let version = "0.9.1"
+    public static let version = "0.9.3"
+    /// 每次改动组件行为都要换。界面和安装脚本按它判断前后台是不是同一份构建，不只看版本号。
+    public static let build = "0.9.3-2"
     public static let group = "appnetguard"
     public static let directory = "/Library/PrivilegedHelperTools/AppNetworkGuard"
     public static let runner = directory + "/guardrun"
@@ -32,18 +34,24 @@ public struct ControlRequest: Codable, Sendable {
     public var confined: Bool?
     /// 用户认可、启动检查时又核对过的公网 IPv4 地址；会话期间持续核对，变了就断网。
     public var expectedExit: String?
+    /// 用户认可的一组出口 IPv4（同一运营商、同一地区）。有它时以它为准，出口不在其中就断网。
+    public var expectedExits: [String]?
     /// 用户放行的内网“地址:端口”。
     public var allowed: [String]?
     /// arm 时先暂停已在运行的受保护进程，直到 resume；检查失败转入断网时也会让它们继续（仍然断网）。
     public var hold: Bool?
     /// USB 恢复时，运行中的 Claude 启动时用的转发端口。必须沿用它，换端口 Claude 就接不回来。
     public var relayPort: UInt16?
+    /// resume 时带上 arm 回复里的 holdID，证明是同一次恢复。
+    public var holdID: String?
 
-    public init(_ command: Command, mode: IsolationMode? = nil, interface: String? = nil, domains: [String]? = nil, strictDNS: Bool? = nil, confined: Bool? = nil, expectedExit: String? = nil, allowed: [String]? = nil, hold: Bool? = nil, relayPort: UInt16? = nil) {
+    public init(_ command: Command, mode: IsolationMode? = nil, interface: String? = nil, domains: [String]? = nil, strictDNS: Bool? = nil, confined: Bool? = nil, expectedExit: String? = nil, expectedExits: [String]? = nil, allowed: [String]? = nil, hold: Bool? = nil, relayPort: UInt16? = nil, holdID: String? = nil) {
+        self.holdID = holdID
         self.hold = hold
         self.relayPort = relayPort
         self.allowed = allowed
         self.expectedExit = expectedExit
+        self.expectedExits = expectedExits
         self.strictDNS = strictDNS
         self.confined = confined
         self.command = command
@@ -112,6 +120,8 @@ public struct ControlStatus: Codable, Sendable, Equatable {
     }
 
     public var version = GuardContract.version
+    /// 组件构建号。旧组件没有这一项。
+    public var build: String? = GuardContract.build
     public var shield: Shield?
     public var exitCheckedAt: Date?
     public var state = IsolationState.idle
@@ -137,6 +147,8 @@ public struct ControlStatus: Codable, Sendable, Equatable {
     public var allowed: [String]?
     /// 受保护进程正被暂停，等待恢复检查结束。
     public var held: Bool?
+    /// 带暂停的 arm 的编号，resume 时原样带回。
+    public var holdID: String?
     public var error: String?
 
     public init() {}

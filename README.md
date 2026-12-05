@@ -1,286 +1,237 @@
 <div align="center">
+  <img src="docs/images/icon.png" alt="Claude Network Guard" width="104" />
 
-<img src="docs/images/icon.png" alt="Claude Network Guard" width="128" />
+  # Claude Network Guard
 
-# Claude Network Guard
+  **让 Mac 上的 Claude 留在你选定的网络，而不是随着系统自动换线。**
 
-**出门在外，让 Claude 只走你认可的那条网络。**
+  为新加坡留学生的短期旅行场景设计的轻量 macOS 网络保护工具。
 
-手机漫游、数据线、热点、VPN，你选一条、亲眼看过 IP、点认可。
-线路一断，Claude 立刻断网；出口 IP 一变，几秒内断网。绝不偷偷换到别的网络。
+  ![Version](https://img.shields.io/badge/version-0.9.3-475569) ![Status](https://img.shields.io/badge/status-preview-E0A458) ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-111827) ![License](https://img.shields.io/badge/license-MIT-16A34A)
 
-![Tested on macOS 27](https://img.shields.io/badge/%E5%AE%9E%E6%B5%8B-macOS_27-black) ![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-only-555) ![iPhone](https://img.shields.io/badge/iPhone-USB%20%2F%20Hotspot-0A84FF) ![License: MIT](https://img.shields.io/badge/License-MIT-green) ![Version](https://img.shields.io/badge/version-0.9.0-4F46E5)
+  **简体中文** · [English](README.en.md)
 
-**简体中文** · [English](README.en.md)
+  [为什么做它](#为什么做它) · [四种模式](#四种模式) · [安装与使用](#安装与使用) · [使用边界](#使用边界) · [实测状态](#实测状态)
 
-[为什么做它](#为什么做它) · [三种用法](#三种用法) · [快速开始](#快速开始) · [⚠️ 重点边界](#️-使用前必须知道的边界) · [常见问题](#常见问题)
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/running-dark.png">
+    <img src="docs/images/running.png" alt="Claude Network Guard 保护会话界面" width="840" />
+  </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/running-dark.png">
-  <img src="docs/images/running.png" alt="保护中的首页" width="820" />
-</picture>
-
-<sub>截图均为示例数据</sub>
-
+  <sub>界面截图使用示例数据；版本 0.9.3 为预览版。</sub>
 </div>
 
 > [!IMPORTANT]
-> **个人开源项目，非官方，与 Anthropic 无关。** 它只管“Claude 走哪条网络”，**不保证账号安全，不对封号、流量费或任何损失负责。** 用之前请先读[边界](#️-使用前必须知道的边界)。
-
----
+> 本项目是独立、非官方的网络线路管理工具，不是 VPN、代理节点服务或账号保护工具。**不保证零泄漏、不保证账号不受限制，也不能改变 Claude 的服务地区或使用资格。** 请先阅读 [使用边界](#使用边界) 和 Anthropic 的 [支持地区政策](https://www.anthropic.com/legal/supported-regions)、[服务条款](https://www.anthropic.com/legal)。新加坡属于支持地区，中国大陆不在支持地区列表中；即使漫游出口显示新加坡，也不代表在中国大陆使用 Claude 获得授权。
 
 ## 为什么做它
 
-在新加坡读书、工作的朋友（比如 NTU、NUS 的同学）出门旅行、出差时，常见的做法是：**开着本地手机号的国际漫游，让电脑用手机的流量上网**，而不是去连机场、酒店来路不明的 Wi‑Fi。
+在 NTU、NUS 等新加坡高校学习的同学，常在假期、短期返乡或旅行时继续携带新加坡 SIM 卡与 Mac。国际漫游使手机在境外仍可能通过原运营商出口联网，但具体出口取决于运营商、套餐、漫游网络及路由策略，并非所有漫游都会获得新加坡 IP。
 
-问题在于，Mac 不会老老实实只用你想用的那条网络：
+Mac 同时连接手机、Wi-Fi 和 VPN 时，可能因 USB 松动、热点消失、VPN 重连或路由变化而自动使用另一条网络。对于希望维持一致网络出口的人，这种无感切换很难察觉。
 
-- 数据线一松、热点一断，Mac **自动换回** 酒店 Wi‑Fi，Claude 跟着换，你根本不知道；
-- VPN、代理软件一重启或崩溃，流量会**直接走本地网络**出去；
-- 你想让 Claude 走漫游，又不想让整台电脑的更新、网盘、视频把漫游流量吃光。
+Claude Network Guard 的设计目标很简单：**在允许使用 Claude 的场景内，让用户先检查并认可线路，再由本机保护机制减少意外换线风险。** 不修改 Claude、不提供网络节点，不需要将聊天内容交给第三方中转服务。
 
-**Claude Network Guard 就是来管这件事的：** 只把 Claude 锁在你认可的那条网络上，其他软件照常。
+<table>
+<tr>
+<td width="33%"><strong>独立线路</strong><br>USB 模式让受控 Claude 使用 iPhone 线路，其他 Mac 应用通常继续使用原网络。</td>
+<td width="33%"><strong>先检查，再启动</strong><br>核对出口 IP、线路和隔离组件，由用户决定是否认可。</td>
+<td width="33%"><strong>异常阻断</strong><br>检测到线路异常时尝试阻断；恢复需要重新检查，不自动放宽保护。</td>
+</tr>
+</table>
 
-## 设计理念
+## 四种模式
 
-1. **只管 Claude，不动别的。** 只有从 Guard 打开的 Claude Desktop（含 Code、内置浏览器、终端和它运行的命令）被锁住，浏览器、微信这些照常上网。
-2. **IP 由你来判断。** Guard 不给 IP 打分，而是带你去检测网站亲眼看一下，你点了「认可」才放行。
-3. **出了问题就断网，绝不将就。** 规则写在 macOS 自带的防火墙（内核）里：线路断了、IP 变了、规则被别的软件清掉，Claude 都是断网，而不是换条路继续连。Guard 界面崩了也照样生效。
+| 模式 | Claude 的线路 | Mac 其他应用 | Guard 的行为 |
+| --- | --- | --- | --- |
+| 当前网络（普通） | Mac 当前网络 | 正常使用 | 不提供严格线路隔离 |
+| **iPhone USB 专线** | 指定 iPhone USB | 通常仍用 Wi-Fi / VPN；不连时也走 USB | 进程隔离、USB 转发、PF 规则、出口复核 |
+| iPhone 无线热点 | Mac 当前的手机热点 | 也使用热点 | 锁定所选线路并监测出口 |
+| Mac VPN | Mac 当前全局 VPN | 通常也使用 VPN | 锁定所选线路并监测出口 |
 
-## 三种用法
+USB 模式下 Mac 另有 Wi‑Fi / VPN 时，会拿它作隔离对照，两个出口必须不同（Wi‑Fi 不能连同一台手机的热点）；不连 Wi‑Fi、只插 USB 也可以启动，这时整台 Mac 都走手机。无线热点模式下整台 Mac 可能消耗漫游流量；USB 模式也可能因严格 DNS、自检等产生额外流量，并非只有聊天数据走手机。
 
-| | ① 漫游 + 数据线（推荐） | ② 漫游 + 热点 | ③ 整机 VPN |
-|---|---|---|---|
-| 怎么连 | iPhone 开漫游和个人热点，用数据线插到 Mac | iPhone 开漫游和个人热点，Mac 连它的 Wi‑Fi | Mac 上开全局 VPN（TUN 模式） |
-| 谁走这条线 | **只有 Claude** | 整台 Mac | 整台 Mac |
-| 其他软件 | 照常走本地 Wi‑Fi 或 VPN，**不吃漫游流量** | 也走漫游 | 也走 VPN |
-| Claude 的 IP | 手机漫游的出口 | 手机漫游的出口 | VPN 节点 |
-| Guard 做什么 | 锁住 Claude + 每 5 秒核对 IP | 锁住线路 + 核对 IP | 锁住线路 + 核对 IP，拦截绕过 VPN 去连 Claude 的软件 |
-| 断了会怎样 | Claude 立刻断网，不退出，等你恢复 | 同左 | 同左 |
+<details>
+<summary><strong>技术原理：为什么不只是检查 IP？</strong></summary>
 
-> 选 ③ 就不是漫游了，适合在家、在学校用自己的 VPN。
-
-**关于漫游的出口：** 一般来说，本地手机号漫游时流量会绕回本国运营商再出去，所以 IP 通常显示在你办卡的国家。但**有些旅行 eSIM、套餐是在当地直接出去的**，IP 会是当地的。Guard 会带你去检测网站看，**看清楚再认可**。
-
-## 支持什么设备
-
-| | 支持 | 说明 |
-|---|---|---|
-| 电脑 | **只支持 Mac**：苹果芯片（M1 及以后） | **在 macOS 27 上实测过。** 其他版本理论上支持（代码最低按 macOS 13 编写），但没有测过，装不上或有问题欢迎提 Issue。Intel Mac、Windows、Linux 都不支持 |
-| 手机 | **iPhone**：能开个人热点就行 | 安卓**没有适配**，识别不了 |
-| Claude | 「应用程序」里的官方 Claude Desktop | 只认 Anthropic 签名的那个 |
-
-不需要 Xcode，不需要苹果开发者账号，不需要服务器。
-
----
-
-## 快速开始
-
-### 方式一：交给你的 AI 助手
-
-把下面这段话发给你常用的 AI 编程助手（Codex、Cursor 等都行），让它帮你装，**输密码那一步你自己来**：
-
-```text
-帮我在这台 Mac 上安装 https://github.com/z3Ra1n/claude-network-guard ：
-先确认 Claude Desktop 已经完全退出，然后 git clone 到 ~/ClaudeNetworkGuard，
-运行 ./install.sh。遇到要输管理员密码时停下来让我自己输。装完告诉我结果。
+```mermaid
+flowchart LR
+  A["Guard 界面"] --> B["后台守护进程"]
+  B --> C["PF 防火墙 / 线路监测"]
+  A --> D["受控 Claude Desktop"]
+  D --> E["受控子进程"]
+  D --> F["USB 转发器"]
+  E --> C
+  F --> G["选定的 iPhone USB"]
+  C --> G
+  H["其他 Mac 应用"] --> I["原网络"]
 ```
 
-### 方式二：自己装（4 步）
+USB 模式结合受限进程组、进程级限制、macOS PF 防火墙及绑定网卡的转发器。VPN / 热点模式则使用所选系统线路的锁定策略。后台独立于界面运行；恢复期间暂停受控进程，完成检查后再继续。以上是设计与源码行为，不等同于所有异常情况下的零泄漏证明。
 
-**1. 完全退出 Claude**：在 Claude 里按 ⌘Q。只关窗口不算。
+更多实现细节见 [技术架构](ARCHITECTURE_USB.md)。
 
-**2. 打开「终端」**（按 ⌘ 空格，搜“终端”），粘贴这一行，按回车：
+</details>
+
+## 安装与使用
+
+### 环境要求
+
+| 项目 | 当前范围 |
+| --- | --- |
+| Mac | Apple Silicon；开发记录主要来自 M1 Pro、macOS 27.2/27.2.1 |
+| macOS | 代码最低目标 macOS 13；其他系统版本未完成兼容性验证 |
+| 手机 | iPhone，支持个人热点；Android 未适配 |
+| 浏览器（USB 模式） | 首次认可 USB 出口需要 Chrome、Edge、Brave 等 Chromium 浏览器打开检测网站；只有 Safari 时无法完成这一步 |
+| Claude | 已安装的官方签名 Claude Desktop；不是网页版或独立 CLI |
+| 安装 | Xcode Command Line Tools、管理员权限；不需要 Apple 开发者账号或自建服务器 |
+
+### 1. 安装
+
+先完全退出 Claude（⌘Q）；从可信来源获取并审查代码，再在系统终端执行：
 
 ```bash
 git clone https://github.com/z3Ra1n/claude-network-guard.git ~/ClaudeNetworkGuard
+cd ~/ClaudeNetworkGuard
+./install.sh
 ```
 
-> 如果弹出“安装命令行开发者工具”，点「安装」，装好后再粘贴一次。
+安装脚本在本机编译 App、安装具有管理员权限的后台组件和系统服务。请自行输入管理员密码，不要将密码交给 AI 或他人。若系统提示安装命令行工具，安装完成后重新执行。首次打开后保留 Guard 的后台项目，按需启用通知。
 
-**3. 再粘贴这一行，按回车：**
+> 当前为源码安装预览版，不宣称已通过 Apple 公证。安装前可审查 [安装脚本](install.sh) 和 [后台组件脚本](scripts/install-component.sh)。
 
-```bash
-cd ~/ClaudeNetworkGuard && ./install.sh
-```
+### 2. 开始保护
 
-> 会在你的 Mac 上现场编译，要等几分钟。让你输密码时输 Mac 的开机密码，**屏幕上不显示是正常的**，输完按回车。
+1. 在符合服务地区和条款要求的环境中，确认 Claude Desktop 已正常登录，并完全退出。
+2. 选择线路模式，点击「检查线路」。iPhone USB 需解锁、信任电脑并开启个人热点；使用漫游前自行确认套餐和费用。
+3. 点击「打开检测网站」，查看实际出口及相关信息。USB 检测使用临时空白浏览器资料，不是你的日常浏览器会话；不要在其中登录任何账号。
+4. 确认检查结果符合自己的要求，再点击「认可并启动」。只有通过启动检查后才打开受控 Claude。
+5. 若状态变红，停止继续操作，检查原因；根据界面提示恢复或结束会话。用完点击「停止并退出 Claude」。
 
-**4. 装好后 Guard 会自动打开。** 以后在「应用程序」里找 **Claude Network Guard**。
+<table>
+<tr><td width="50%" align="center"><b>启动前 · 核对出口</b></td><td width="50%" align="center"><b>异常时 · 阻断并等待处理</b></td></tr>
+<tr><td><img src="docs/images/approve.png" alt="认可出口界面" width="420"/></td><td><img src="docs/images/cut.png" alt="断线界面" width="420"/></td></tr>
+</table>
 
-**装完还要允许两件事：**
+## 使用边界
 
-| 弹出什么 / 去哪里 | 怎么点 |
-|---|---|
-| 提示“已添加后台项目”（或「系统设置 › 通用 › 登录项与扩展」） | 让 Guard 保持**打开**，断网和拦截都靠它 |
-| Guard 里「设置 › 异常通知」 | 点启用，再点「允许」，断网时会提醒你 |
+### 只保护从 Guard 启动的 Claude Desktop
 
-iPhone 上：插线后点「**信任**此电脑」；「设置 › 个人热点」打开「**允许其他人加入**」；出门前确认**漫游已打开**。
+| 场景 | 保护范围 |
+| --- | --- |
+| 桌面聊天、内置浏览器、Code、内置终端及继承隔离身份的命令 | 主要保护对象；历史版本有部分实测 |
+| 本地 MCP、子代理、Cowork | 取决于实际执行位置及进程身份；云端任务由服务方执行，本地虚拟机及所有 MCP 实现未全面验证 |
+| Chrome、ego（Egolet）、Safari 等外部浏览器；Claude in Chrome 等扩展 | **不属于受控 Claude 会话** |
+| 手机 Claude App、网页登录、Dock/Spotlight 独立启动、独立 Terminal / VS Code CLI | **不属于保护范围** |
+| Computer Use 或 AppleScript 打开的其他 App、系统服务、模拟器 | 不保证继承隔离；仍可能使用原网络 |
 
-> Guard **不需要**完全磁盘访问、辅助功能、屏幕录制、定位等权限。有东西以它的名义要这些，不要给。
+> [!WARNING]
+> **保护期间不要在 Chrome、ego（Egolet）或其他外部浏览器、插件、手机 App 中登录或使用 Claude，也不要把临时检测浏览器当作登录窗口。** 第三方 OAuth、SSO、重新认证、账号登录记录等流程可能离开受控进程，Guard 不保证它们的网络出口。若 Claude 要求重新登录，请停止保护并在符合服务条款的正常环境中完成认证。建议关闭 Claude 开机自启，并退出外部 Claude 标签页和扩展。
 
-### 每次怎么用
+服务地址拦截是额外的尽力防护，不是浏览器级隔离；共享 CDN、外部代理和未覆盖地址可能绕过它。即便某次实测成功拦截 ego，也不意味着 Chrome 或任意浏览器全部受保护。
 
-**一直点首页卡片上的按钮就行。**
+### 网络与安全限制
 
-1. **选线路，点「检查线路」。** 这一步不连 Claude。
-2. **点「打开检测网站」，** 看这个 IP 在哪、是什么类型、干不干净，看完点「看完了」。
-3. **满意就点「认可并启动」。** 再核对一次 IP，对得上才打开 Claude。
-4. **用完点「停止并退出 Claude」。**
+- **物理线路断开与公网 IP 改变不同。** 当前后台调度周期为 250 ms，出口复核名义周期约 5 秒；实际发现、阻断时间受任务排队和网络请求影响，不是硬实时上限。
+- 手机运营商常同时用几个出口 IP、按连接轮换。Guard 检查时会多读几轮，把这组都列出来；只有全部属于同一运营商、同一地区才允许整组认可。之后出现组外的新 IP 一律断网，由你判断要不要放行（同运营商、同地区才给放行选项）。
+- 网卡仍连接但出口变成认可那组以外的 IP 时，可能在检测到之前已有流量发出。0.9.1 起在连续检测不到出口达到约 60 秒时尝试阻断，不能保证恰好 60 秒内断网。
+- PF 被其他软件清空、系统扩展接管 DNS / 网络流量、未登记的本地代理端口、共享 CDN、进程豁免等都可能形成保护缺口。
+- 严格 DNS 会影响系统解析路径；断线时为其他应用恢复默认 DNS。IPv6、UDP、QUIC、部分直连、内网服务可能受限，实际兼容性因环境而异。
+- Guard 不控制 macOS 推送、证书查询、外部应用、截图或文件中包含的 IP / 位置信息，也不隐藏设备指纹、登录身份或账号历史。
+- 界面崩溃后后台可能继续保护，但重开只能识别并结束遗留会话，不能完整接管。USB 原代理端口无法复用时需要重新启动 Claude。
+- 本地存储认可记录和会话状态；界面默认隐藏 IP 不代表系统文件或诊断数据不存在 IP。分享日志与截图前请自行脱敏。
 
-| 卡片颜色 | 意思 |
-|---|---|
-| 🔵 蓝 | 没在保护 |
-| 🟢 绿 | 保护中，正常 |
-| 🟡 黄 | 保护中，有件事要你看一眼 |
-| 🔴 红 | 已断网，等你处理 |
+详见 [完整边界说明](BOUNDARIES.md)。本项目不承诺零泄漏、固定出口、账号安全、订阅持续可用或流量费用。
 
-| 认可这个 IP | 线断了 |
-|:---:|:---:|
-| <img src="docs/images/approve.png" alt="检查并认可 IP" width="400" /> | <img src="docs/images/cut.png" alt="已断网" width="400" /> |
+## 实测状态
 
----
+**功能已实现不等于完成发布验收。** 当前源码为 0.9.3，已在新加坡本地手机线路上实测 USB 与热点的主要流程；其余项目以历史版本记录为主，不能直接作为新版所有修复的验收证明。
 
-## ⚠️ 使用前必须知道的边界
+| 项目 | 目前证据 |
+| --- | --- |
+| USB、无线热点基本保护 | 0.9.3 实机：检查、认可、启动、停止均通过 |
+| 全局 VPN 基本保护 | 历史版本有实机记录；0.9.2 之后未复测 |
+| USB 下聊天、Code、内置浏览器、部分命令 | 历史版本有实机记录；0.9.3 USB 会话连续使用约 2 小时 |
+| 0.9.3 整组认可出口 IP（运营商轮换出口） | 0.9.3 实机：认可 2 个轮换出口、USB 检测网站窗口、启动自检通过 |
+| 0.9.3 组外新 IP 交由用户放行 | 已有代码，实机尚未遇到 |
+| 停止后清理、普通模式恢复 | 0.9.3 实机通过（残留的受保护进程由后台结束后才撤销规则） |
+| USB 断线 / 恢复（0.9.1 起改为先暂停、检查通过再放行） | 历史版本有记录；新流程待实机复验，0.9.3 整体抓包待复验 |
+| 原端口恢复、遗留会话处理、升级回滚、组件构建号核对 | 升级与构建号核对已在多次安装中走通；其余待完整实机验收 |
+| 公网 IP 真实变化、睡眠唤醒、重启、长期运行、原生 IPv6 | 未完成验证 |
+| 真实跨境漫游及不同运营商 / 套餐 | 未完成验证；不承诺新加坡出口 |
 
-### 1. 它不改变“Claude 能不能用”
+### Claude 订阅与账号
 
-Claude 能在哪里用、怎么用，由 **Anthropic 的支持地区和服务条款**决定。Guard 只管“Claude 的流量走哪条网络”，**不会让任何使用方式变得合规，也不保证 Anthropic 怎么看待某个 IP 或账号**。请自己确认并遵守 Anthropic 的条款和所在地的法律。
+| 套餐 | 验证范围 |
+| --- | --- |
+| Pro | 作者日常使用的套餐；历史记录来自已登录桌面会话。尚未完成 0.9.3 跨境漫游验证 |
+| Max / Ultra | 未专项验证，不保证兼容性 |
+| Free / Team / Enterprise 等 | 未专项验证，不保证兼容性 |
 
-### 2. 它只管一个东西
+Guard 不针对套餐提供账号级保护，**Pro 也不例外**。任何短期网络测试只能说明对应条件下观察到的网络行为，不能证明账号不会被限制。不要为了测试而违反服务地区政策或条款。
 
-| | |
-|---|---|
-| ✅ 管 | **从 Guard 打开的** Claude Desktop：聊天、Code、内置浏览器、终端面板，以及它们运行的命令 |
-| ❌ 不管 | **手机上的 Claude App**、浏览器里的 claude.ai、浏览器的 Claude 插件，它们走自己当时的网络 |
-| ❌ 不管 | 从程序坞、Spotlight 直接打开的 Claude（保护中会被 Guard 关掉） |
-| ❌ 不管 | 你自己在终端、VS Code 里运行的 `claude` |
-| ❌ 不管 | Claude 帮你打开的其他软件（Safari、Xcode、模拟器等），它们用自己的网络 |
-
-**想全程只用认可过的 IP，保护期间就别用手机和网页登录 Claude。** 另外建议关掉 Claude 的“开机自动打开”，免得它在你启动保护前就自己联网。
-
-### 3. 防不住的
-
-- **网络没断、IP 悄悄变了的几秒到十几秒。** Guard 每 5 秒核对一次，发现了才断网。手机信号差、一直读不到 IP 时，最多 1 分钟后断网，这段时间里如果 IP 恰好变了也发现不了。
-- **写在内容里的 IP。** 截图、网页、文件里写着你的 IP，Claude 读到就知道了。所以 Guard 默认隐藏 IP；也别让 Claude 打开查 IP 的网页或账号登录记录。
-- **苹果系统自己的联网**，比如推送、证书检查。
-- **没设成系统代理的本机代理端口。** 命令写死了那个端口，会从代理出去。
-
-### 4. 还没实测过的
-
-- **真实的跨境漫游**（iPhone 数据线、热点、VPN 三种模式都实测过，但没有带着漫游出境测过）
-- 睡眠唤醒、重启电脑、连续用几个小时
-- 公网 IP 真的变化时的断网（只用模拟测过）
-- 另一台 Mac、别的 macOS 版本、其他 VPN 和代理软件、有原生 IPv6 的网络
-
-已经实测过的内容见 [VERIFICATION.md](VERIFICATION.md)，每一条细节边界见 [BOUNDARIES.md](BOUNDARIES.md)。
-
-### 5. 免责
-
-本项目按“原样”提供，作者不对账号被限制或封禁、流量费用、数据丢失或其他任何后果负责。代码全部公开，欢迎自己审查。
-
----
+测试细节：[历史实测](VERIFICATION.md) · [复现实机验收](ACCEPTANCE.md)。
 
 ## 常见问题
 
-**电脑开着 VPN 浏览网页，手机插线保护 Claude，会互相影响吗？**
-不会（实测过）。浏览器照常走 VPN，Claude 只走手机。
-
-**VPN 或代理软件重启、崩溃、切到“直连”，会把本地 IP 漏给 Claude 吗？**
-按规则和实测，不会：VPN 一断 Claude 不到 1 秒就断网；代理改成直连、或别的软件想绕过 VPN 去连 Claude，都会被拦下，首页会提示“拦下了 xxx”。唯一的空隙是网络没断但出口悄悄换了（比如代理自动换节点），所以**用 VPN 时请把 Claude 固定在一个节点**，别用自动选择、故障转移、负载均衡这类节点组。
-
-**漫游流量会不会被电脑的其他软件吃光？**
-用 ① 数据线模式不会：只有 Claude 走手机，其他软件照常走 Wi‑Fi。用 ② 热点模式，整台 Mac 都走手机。
-
-**Claude 的云端项目受保护吗？**
-云端跑的部分在 Anthropic 的服务器上，用的是服务器的 IP。你在 Guard 打开的 Claude 里查看、操作它们是受保护的；用手机 App 或网页看就不受保护。
-
-**变红了？**
-Claude 没关，聊天都在。接好网络，点「检查并恢复」。它不会自己恢复，要你确认。
-
-**IP 变了？**
-变回原来的 IP 可以直接恢复；新 IP 要重新检查、看网站、认可。
-
-**要重新登录 Claude？**
-登录会跳到外部浏览器，保护中会被拦。先停止保护；用数据线的话登录时关掉 Wi‑Fi，让整台 Mac 走手机；登录好再打开 Wi‑Fi，从 Guard 重新启动。
-
-**提示“拦下了某个软件”？**
-有个保护外的软件想从别的网络连 Claude，已被拦住。多半是浏览器的 Claude 插件或 claude.ai 网页，关掉就好。
-
-**没识别到 iPhone？**
-解锁手机，点「信任」，打开个人热点；还不行就重插线。
-
-**提示“两条线路出口相同”？**
-你的 Mac 连的 Wi‑Fi 就是这台手机的热点。换一个 Wi‑Fi，或者改选「iPhone 热点」。
-
-**要连学校、公司的服务器？**
-保护中默认不让 Claude 连内网。在「设置 › 允许的内网地址」里填 `IP:端口`，只放行这一个。
-
-**Guard 闪退了？**
-不影响保护，断网和拦截由后台组件和系统防火墙执行。
-
 <details>
-<summary>启动前最好关掉的东西（Guard 大多会自己提醒）</summary>
+<summary>为什么检测到新加坡 IP 不等于安全或获得访问资格？</summary>
 
-| 关什么 | 为什么 |
-|---|---|
-| Claude Desktop（⌘Q） | 要从 Guard 打开才受保护 |
-| 浏览器里的 claude.ai 和 Claude 插件 | 不关会被拦，并一直提醒 |
-| 代理软件里的“系统代理”开关 | Guard 没法确认这类流量走哪条网络。**整机 VPN（TUN 模式）不用关** |
-| 带“DNS 代理”的公司、学校安全软件 | 可能接管域名查询。在「系统设置 › 网络 › 过滤条件与代理」里看 |
-
+IP 检测只是对当前网络出口的观察，不是身份或地区合规证明，也不是服务商的风控评估。运营商可以改变路由，服务方也可能依据其他信号判断使用资格。
 </details>
 
 <details>
-<summary>保护中用不了的</summary>
+<summary>为什么认可的是“一组” IP？</summary>
 
-- 在外部浏览器里登录 Claude（先停止保护）
-- Claude 里的 `sudo`
-- 局域网、学校和公司内网（可在设置里单独放行）
-- UDP、QUIC、IPv6（会自动退回普通方式，一般感觉不到）
-
+手机网络（例如 Singtel）往往同时用好几个出口 IP，访问不同网站、甚至同一网站的两次连接，看到的 IP 都可能不同。只认一个 IP 会让启动和恢复反复失败。Guard 因此在检查时多读几轮，把同一条线路的出口都找出来，确认全部同一运营商、同一地区后整组认可。组外的新 IP 不会自动放行。
 </details>
 
 <details>
-<summary>Guard 会联系哪些网站</summary>
+<summary>USB 专线能与 Mac 的 VPN 并行吗？</summary>
 
-没有统计，没有自己的服务器。检查 IP 时会访问这些公开服务，它们会看到所选网络的 IP：
-
-- Cloudflare、AWS `checkip`、ipify、icanhazip：读公网 IP
-- `ip.net.coffee`：第三方检测网站，你点了才打开
-- `claude.ai`、`api.anthropic.com`：你点「试连 Claude」才连
-
+一款整机 VPN 有历史实测记录，但其他 VPN、透明代理、DNS 扩展可能发生冲突。若自检失败，停止保护，不要强行跳过检查。
 </details>
 
----
+<details>
+<summary>软件变红、界面崩溃或无法恢复怎么办？</summary>
 
-## 更新和卸载
+先查看界面提示。恢复需重新检查；若旧代理端口无法恢复，或界面提示后台遗留会话，结束会话后重新启动。无法确认保护状态时，不要继续使用 Claude。
+</details>
 
-先停止保护，退出 Guard 和 Claude，再在「终端」里粘贴：
+<details>
+<summary>Guard 会上传数据吗？</summary>
+
+项目不提供自己的中转服务器或遥测服务。出口检查会访问 Cloudflare、AWS checkip、ipify、icanhazip 等公开服务；手动检测网站和试连 Claude 也会向对应服务发出请求。第三方会看到请求的出口 IP。具体数据处理以源码与第三方政策为准。
+</details>
+
+## 更新与卸载
+
+停止会话、退出 Guard 和 Claude 后，在源码目录执行：
 
 ```bash
-cd ~/ClaudeNetworkGuard && git pull && ./install.sh
+git pull --ff-only
+./install.sh
 ```
+
+卸载：
 
 ```bash
-cd ~/ClaudeNetworkGuard && ./uninstall.sh
+./uninstall.sh
 ```
 
-## 文档
+0.9.1 起加入安装失败回滚与部分中断恢复逻辑，但不是所有系统故障都能自动恢复；若安装中断或版本不一致，请检查状态并重新安装，不要在未确认组件可用时启动严格模式。
 
-| 想知道 | 看这里 |
-|---|---|
-| 每一条边界 | [BOUNDARIES.md](BOUNDARIES.md) |
-| 实现原理 | [ARCHITECTURE_USB.md](ARCHITECTURE_USB.md) |
-| 各版本测了什么 | [VERIFICATION.md](VERIFICATION.md) |
-| 自己动手验证 | [ACCEPTANCE.md](ACCEPTANCE.md) |
+## 项目文档
 
-## 开源与许可
+| 文档 | 内容 |
+| --- | --- |
+| [BOUNDARIES.md](BOUNDARIES.md) | 已知限制、外部应用与网络边界 |
+| [ARCHITECTURE_USB.md](ARCHITECTURE_USB.md) | USB、PF、DNS 与守护进程实现 |
+| [VERIFICATION.md](VERIFICATION.md) | 按版本记录的实测证据 |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | 可复现的验收步骤 |
 
-**[MIT 许可](LICENSE)**：代码全部公开，任何人都可以免费使用、修改、再分发。
+## 开源与反馈
 
-发现问题欢迎提 [Issue](https://github.com/z3Ra1n/claude-network-guard/issues)，想改进欢迎直接提 PR。
+欢迎通过 [Issue](https://github.com/z3Ra1n/claude-network-guard/issues) 报告问题，提交时请注明 Guard 版本、macOS 版本、网络模式和脱敏后的日志。欢迎 PR；如果项目对你有帮助，也欢迎 Star。
 
-**觉得有用的话，点个 ⭐ Star 就是最大的支持。**
-
-<sub>Claude 是 Anthropic 的商标。本项目是独立的社区项目，与 Anthropic 没有任何隶属或合作关系。</sub>
+本项目使用 [MIT License](LICENSE)，按原样提供。Claude 为 Anthropic 的商标；本项目与 Anthropic、NTU、NUS 或任何运营商无隶属、合作或背书关系。

@@ -248,6 +248,20 @@ struct NativeDiagnostics: Sendable {
         return NetworkOwner(asn: asn, name: name)
     }
 
+    /// IPv4 出口的运营商（ASN、名称）和登记地区（Team Cymru 的 origin 记录）。
+    static func origin(_ ip: String) async -> (asn: String, name: String?, country: String?)? {
+        guard IPFamily.v4.normalizedAddress(ip) != nil else { return nil }
+        let lookup = ip.split(separator: ".").reversed().joined(separator: ".") + ".origin.asn.cymru.com"
+        guard let record = await txt(lookup) else { return nil }
+        let fields = record.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let digits = fields.first?.split(whereSeparator: \.isWhitespace).first, !digits.isEmpty,
+              digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        let asn = "AS\(digits)"
+        let country = fields.count > 2 && fields[2].range(of: "^[A-Z]{2}$", options: .regularExpression) != nil ? fields[2] : nil
+        let name = await txt("\(asn).asn.cymru.com")?.split(separator: "|").last?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (asn, name, country)
+    }
+
     private static func txt(_ host: String) async -> String? {
         guard let result = await command("/usr/bin/dig", ["+time=2", "+tries=1", "+short", "TXT", host]),
               result.status == 0,

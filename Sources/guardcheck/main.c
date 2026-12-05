@@ -14,6 +14,13 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+// 探针自己建不了 socket 时无法判断线路是否被拦：直接以非零退出，界面会把自检判为未完成，不会当成“已封锁”。
+static int probe_socket(int family, int type) {
+    int fd = socket(family, type, 0);
+    if (fd < 0) { fflush(stdout); _exit(70); }
+    return fd;
+}
+
 static void trace_ip(int ok, const char *body, char out[64]) {
     out[0] = 0;
     const char *at = ok ? strstr(body, "ip=") : NULL;
@@ -33,7 +40,7 @@ static void udp_identity(const char *name, unsigned int interface) {
     char found[64] = "";
     struct sockaddr_in to = {.sin_len = sizeof(to), .sin_family = AF_INET, .sin_port = htons(53)};
     inet_pton(AF_INET, "1.0.0.1", &to.sin_addr);
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    int fd = probe_socket(AF_INET, SOCK_DGRAM);
     struct timeval limit = {.tv_sec = 2};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
     if (interface) setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &interface, sizeof(interface));
@@ -52,7 +59,7 @@ static void quic_open(const char *name, unsigned int interface) {
     unsigned char packet[1200] = {0xC0, 0x1a, 0x2a, 0x3a, 0x4a, 8, 1, 2, 3, 4, 5, 6, 7, 8, 8, 1, 2, 3, 4, 5, 6, 7, 8};
     struct sockaddr_in to = {.sin_len = sizeof(to), .sin_family = AF_INET, .sin_port = htons(443)};
     inet_pton(AF_INET, "1.0.0.1", &to.sin_addr);
-    int fd = socket(AF_INET, SOCK_DGRAM, 0), open = 0;
+    int fd = probe_socket(AF_INET, SOCK_DGRAM), open = 0;
     struct timeval limit = {.tv_sec = 2};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
     if (interface) setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &interface, sizeof(interface));
@@ -65,7 +72,7 @@ static void quic_open(const char *name, unsigned int interface) {
 }
 
 static void tcp_open(const char *name, const char *host, int port, int family) {
-    int fd = socket(family, SOCK_STREAM, 0), result = -1;
+    int fd = probe_socket(family, SOCK_STREAM), result = -1;
     union { struct sockaddr any; struct sockaddr_in v4; struct sockaddr_in6 v6; } to = {0};
     if (family == AF_INET) {
         to.v4 = (struct sockaddr_in){.sin_len = sizeof(to.v4), .sin_family = AF_INET, .sin_port = htons((uint16_t)port)};

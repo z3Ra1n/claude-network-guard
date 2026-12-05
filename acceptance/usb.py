@@ -27,9 +27,13 @@ FRAMEWORKS = {"GUARD_CONFINE": "/Applications/Claude.app/Contents/Frameworks"}
 def group(*a, port=None, **k):
     return sh(RUN, *a, env={**os.environ, **CONFINE, **({"GUARD_PROXY": str(port)} if port else {})}, **k)
 
+def mask(text):
+    """报告只留 IPv4 前两段，避免把完整公网 IP 写进可能被分享的输出。"""
+    return re.sub(r"\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b", r"\1.x.x", str(text))
+
 def check(name, passed, detail="", blocking=True):
     results.append((name, bool(passed), blocking))
-    print(("通过 " if passed else "失败 " if blocking else "注意 ") + name + (f"  [{detail}]" if detail else ""), flush=True)
+    print(("通过 " if passed else "失败 " if blocking else "注意 ") + name + (f"  [{mask(detail)}]" if detail else ""), flush=True)
 
 def ip(text):
     m = re.search(r"ip=([0-9a-f.:]+)", text or "")
@@ -97,7 +101,10 @@ class Existing:
     def start(self): self.begin = time.time()
     def stop(self):
         time.sleep(2)
-        out = sh("/usr/sbin/tcpdump", "-n", "-tt", "-r", self.file)[1]
+        r = sh("/usr/sbin/tcpdump", "-n", "-tt", "-r", self.file)
+        # 读不到抓包不能当成“0 个包”。
+        if r[0] != 0: raise RuntimeError(f"抓包读取失败（tcpdump 退出码 {r[0]}），本次结果无效")
+        out = r[1]
         return [l for l in out.splitlines() if l.split(" ", 1)[0].replace(".", "").isdigit() and float(l.split(" ", 1)[0]) >= self.begin]
 
 class Pcap:
@@ -106,8 +113,9 @@ class Pcap:
         self.p = subprocess.Popen(["sudo", "/usr/sbin/tcpdump", "-i", self.iface, "-n", "-U", "-w", str(self.file)], stderr=subprocess.DEVNULL); time.sleep(1.5)
     def stop(self):
         time.sleep(1); subprocess.run(["sudo", "pkill", "-INT", "-f", str(self.file)]); self.p.wait()
-        out = subprocess.run(["sudo", "/usr/sbin/tcpdump", "-n", "-r", str(self.file)], capture_output=True, text=True).stdout
-        return out.splitlines()
+        r = subprocess.run(["sudo", "/usr/sbin/tcpdump", "-n", "-r", str(self.file)], capture_output=True, text=True)
+        if r.returncode != 0: raise RuntimeError(f"抓包读取失败（tcpdump 退出码 {r.returncode}），本次结果无效")
+        return r.stdout.splitlines()
 
 def claude(port, pcap, iface):
     home = tempfile.mkdtemp(prefix="guard-claude-")
@@ -178,7 +186,7 @@ def main():
     elif pcap: subprocess.run(["sudo", "-v"], check=True)
     if call(command="status")["state"] != "idle": sys.exit("已有会话，请先停止")
     E_USB, E_OTHER = ip(curl("--interface", f"if!{usb}")[1]), ip(curl()[1])
-    print(f"USB {usb} 出口 {E_USB}；默认 {other} 出口 {E_OTHER}")
+    print(f"USB {usb} 出口 {mask(E_USB)}；默认 {other} 出口 {mask(E_OTHER)}")
     if not E_USB or not E_OTHER or E_USB == E_OTHER: sys.exit("两条线路必须都在线且出口不同")
 
     check("未就绪时拒绝启动", group("/usr/bin/true")[0] == 75)
@@ -266,8 +274,12 @@ def main():
         check("阻断期间其他应用正常", ip(curl()[1]) == E_OTHER)
         time.sleep(2)
         check("阻断后默认 DNS 已还原", "172.20.10.1" not in sh("/usr/sbin/scutil", "--dns")[1].split("resolver #2")[0])
-        s = call(command="arm", mode="usb", interface=usb, domains=[], strictDNS=False, confined=True)
-        check("重新检查后可恢复，端口不变", s["state"] == "armed" and s["relayPort"] == port, str(s.get("relayPort")))
+        # 与界面走同一套恢复协议：带上原端口和 hold，后台先暂停组内进程，确认后再用同一编号 resume。
+        s = call(command="arm", mode="usb", interface=usb, domains=[], strictDNS=False, confined=True, hold=True, relayPort=port)
+        check("恢复时组内进程被暂停", s.get("held") is True and s.get("holdID"), f"held={s.get('held')}")
+        check("暂停期间旧编号以外的放行被拒", call(command="resume", holdID="stale").get("error") == "resume_stale")
+        r = call(command="resume", holdID=s.get("holdID"))
+        check("重新检查后可恢复，端口不变", r["state"] == "armed" and r.get("held") is not True and r["relayPort"] == port, str(r.get("relayPort")))
         # 故障：转发器崩溃（nobody 进程，普通用户无权结束，交给守护进程的状态机，以阻断为准）
     finally:
         for x in members():

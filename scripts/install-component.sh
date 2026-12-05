@@ -1,10 +1,11 @@
 #!/bin/bash
-# 安装隔离组件（需要 root）。用法：install-component.sh <二进制所在目录> <用户uid>
+# 安装隔离组件（需要 root）。用法：install-component.sh <二进制所在目录> <用户uid> [期望的组件构建号]
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-source_dir="${1:?缺少目录}"; owner="${2:?缺少用户 uid}"
+source_dir="${1:?缺少目录}"; owner="${2:?缺少用户 uid}"; build="${3:-}"
 [ "$(id -u)" = 0 ] || { echo "需要管理员权限"; exit 77; }
 [[ "$owner" =~ ^[0-9]+$ ]] && [ "$owner" -ge 500 ] || { echo "用户 uid 无效"; exit 64; }
+[[ -z "$build" || "$build" =~ ^[0-9A-Za-z.-]+$ ]] || { echo "构建号无效"; exit 64; }
 label=local.appnetworkguard.netd
 target=/Library/PrivilegedHelperTools/AppNetworkGuard
 state=/var/db/appnetworkguard
@@ -72,7 +73,10 @@ start_daemon() {
     sleep 0.5
   done
   for attempt in $(seq 1 20); do
-    printf '{"command":"status"}\n' | nc -U -w 1 /var/run/appnetworkguard/control.sock 2>/dev/null | grep -q '"state"' && return 0
+    reply="$(printf '{"command":"status"}\n' | nc -U -w 1 /var/run/appnetworkguard/control.sock 2>/dev/null || true)"
+    # 给了构建号时必须对上，否则就是旧组件还在回应或装错了版本。
+    if [ -n "$build" ]; then grep -qF "\"build\":\"$build\"" <<<"$reply" && return 0
+    else grep -q '"state"' <<<"$reply" && return 0; fi
     sleep 0.25
   done
   return 1
@@ -86,6 +90,7 @@ launchctl bootout "system/$label" 2>/dev/null || true
 rm -f /var/run/appnetworkguard/control.sock
 if [ -d "$previous" ]; then
   rm -rf "$target"; mv "$previous" "$target"
+  build=""  # 旧组件的构建号不同（或没有），只确认它能回应
   if start_daemon; then echo "新版组件没能启动，已恢复旧版组件。详情见 /var/log/appnetworkguard.log"; exit 72; fi
 fi
 echo "守护进程没有响应，请查看 /var/log/appnetworkguard.log，然后重新运行安装"; exit 71

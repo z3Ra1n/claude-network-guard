@@ -1,286 +1,236 @@
 <div align="center">
+  <img src="docs/images/icon.png" alt="Claude Network Guard" width="104" />
 
-<img src="docs/images/icon.png" alt="Claude Network Guard" width="128" />
+  # Claude Network Guard
 
-# Claude Network Guard
+  **Keep Claude Desktop on the network you selected, rather than letting macOS silently switch routes.**
 
-**On the road, keep Claude on the one network you approved.**
+  A lightweight macOS network guard inspired by short trips from Singapore.
 
-Phone roaming, USB cable, hotspot or VPN: pick one, look at its IP yourself, approve it.
-If the line drops, Claude goes offline at once; if the exit IP changes, within seconds. It never quietly switches networks.
+  ![Version](https://img.shields.io/badge/version-0.9.3-475569) ![Status](https://img.shields.io/badge/status-preview-E0A458) ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-111827) ![License](https://img.shields.io/badge/license-MIT-16A34A)
 
-![Tested on macOS 27](https://img.shields.io/badge/tested_on-macOS_27-black) ![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-only-555) ![iPhone](https://img.shields.io/badge/iPhone-USB%20%2F%20Hotspot-0A84FF) ![License: MIT](https://img.shields.io/badge/License-MIT-green) ![Version](https://img.shields.io/badge/version-0.9.0-4F46E5)
+  [简体中文](README.md) · **English**
 
-[简体中文](README.md) · **English**
+  [Motivation](#motivation) · [Four modes](#four-modes) · [Getting started](#getting-started) · [Limitations](#limitations) · [Verification](#verification)
 
-[Why](#why) · [Three ways to use it](#three-ways-to-use-it) · [Quick start](#quick-start) · [⚠️ Boundaries](#️-boundaries-read-before-use) · [FAQ](#faq)
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/running-dark.png">
+    <img src="docs/images/running.png" alt="Claude Network Guard active session" width="840" />
+  </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/running-dark.png">
-  <img src="docs/images/running.png" alt="Home screen while protecting" width="820" />
-</picture>
-
-<sub>Screenshots use sample data</sub>
-
+  <sub>Screenshots use sample data. Version 0.9.3 is a preview.</sub>
 </div>
 
 > [!IMPORTANT]
-> **A personal open-source project, unofficial and not affiliated with Anthropic.** It only controls which network Claude uses. **It does not protect your account and takes no responsibility for account restrictions, data charges or any other loss.** Read the [boundaries](#️-boundaries-read-before-use) first.
+> This independent, unofficial project manages network paths. It is not a VPN, proxy subscription, or account protection service. **No guarantee of zero leakage, account availability, or eligibility to use Claude.** Read [Limitations](#limitations), Anthropic's [Supported Regions Policy](https://www.anthropic.com/legal/supported-regions) and [terms](https://www.anthropic.com/legal). Singapore is supported; mainland China is not listed as supported. A Singapore roaming IP does not authorize use in an unsupported location.
 
----
+## Motivation
 
-## Why
+Students in Singapore, including at NTU and NUS, often take their local SIM and Mac on short trips or home visits. International roaming may route traffic through the home carrier, but the actual exit depends on the carrier, plan, visited network and routing policy. A Singapore SIM does not guarantee a Singapore IP.
 
-People studying or working in Singapore (NTU, NUS students and others) often travel with **their local SIM on international roaming and let the laptop use the phone's data**, instead of joining unknown airport or hotel Wi‑Fi.
+When a Mac has USB tethering, Wi-Fi and a VPN available, cable loss, hotspot interruption or VPN reconnection can silently change its network path.
 
-The trouble is that a Mac won't stick to the network you meant:
+Claude Network Guard aims to reduce accidental route changes **where Claude use is permitted**. Inspect a selected network, approve its observed exit IPs, and start a controlled desktop session. The project does not modify Claude or supply proxy nodes or a third-party chat relay.
 
-- If the cable comes loose or the hotspot drops, the Mac **falls back** to hotel Wi‑Fi, and Claude goes with it without telling you;
-- If a VPN or proxy app restarts or crashes, traffic **goes out directly** on the local network;
-- You want Claude on roaming, but not system updates, cloud drives and videos eating your roaming data.
+<table>
+<tr>
+<td width="33%"><strong>Dedicated path</strong><br>USB mode aims to keep controlled Claude traffic on iPhone USB while other apps retain their network.</td>
+<td width="33%"><strong>Verify before launch</strong><br>Check the exit IP, selected path and isolation component before approving.</td>
+<td width="33%"><strong>Block on detected faults</strong><br>Require rechecking before recovery rather than silently relaxing protection.</td>
+</tr>
+</table>
 
-**Claude Network Guard locks only Claude to the network you approved.** Everything else works as usual.
+## Four modes
 
-## Design
+| Mode | Claude's path | Other Mac apps | Guard behavior |
+| --- | --- | --- | --- |
+| Current network (normal) | Current Mac network | Unchanged | No strict isolation |
+| **iPhone USB** | Selected iPhone USB | Usually retain Wi-Fi / VPN | Process isolation, USB relay, PF rules, exit checks |
+| iPhone Wi-Fi hotspot | Selected system hotspot | Also use hotspot | Pin the path and monitor exit |
+| Mac VPN | Selected system-wide VPN | Usually also use VPN | Pin the path and monitor exit |
 
-1. **Only Claude, nothing else.** Only Claude Desktop opened from Guard (including Code, the built-in browser, the terminal and the commands they run) is locked. Browsers and chat apps are untouched.
-2. **You judge the IP.** Guard doesn't score IPs; it takes you to a test site to look for yourself, and lets Claude through only after you click "Approve".
-3. **Fail closed.** The rules live in macOS's built-in firewall (in the kernel). Line down, IP changed, rules flushed by another app: Claude goes offline instead of finding another way out. It keeps working even if the Guard window crashes.
+When the Mac also has Wi‑Fi or VPN, USB mode uses it as a comparison line and requires a different exit (Wi‑Fi must not be the same iPhone's hotspot). With Wi‑Fi off and only USB attached, USB mode still starts and the whole Mac uses the phone. Hotspot mode may consume roaming data for the whole Mac; strict DNS and diagnostics can also use mobile data in USB mode.
 
-## Three ways to use it
+<details>
+<summary><strong>How it works</strong></summary>
 
-| | ① Roaming + USB cable (recommended) | ② Roaming + hotspot | ③ System-wide VPN |
-|---|---|---|---|
-| Setup | iPhone with roaming and Personal Hotspot on, cabled to the Mac | iPhone with roaming and Personal Hotspot on, Mac joins its Wi‑Fi | Full-tunnel (TUN) VPN on the Mac |
-| What uses this line | **Only Claude** | The whole Mac | The whole Mac |
-| Other apps | Keep using local Wi‑Fi or VPN, **no roaming data used** | Also on roaming | Also on the VPN |
-| Claude's IP | The phone's roaming exit | The phone's roaming exit | The VPN node |
-| What Guard does | Locks Claude + checks the IP every 5 s | Locks the line + checks the IP | Locks the line + checks the IP, blocks apps that bypass the VPN to reach Claude |
-| When it drops | Claude goes offline immediately, stays open, waits for you | Same | Same |
-
-> ③ isn't roaming; it's for home or campus with your own VPN.
-
-**About the roaming exit:** with a local SIM on roaming, traffic is usually routed back through your home carrier, so the IP usually shows your home country. **Some travel eSIMs and plans break out locally instead**, giving a local IP. Guard takes you to a test site: **check before approving**.
-
-## Supported devices
-
-| | Supported | Notes |
-|---|---|---|
-| Computer | **Mac only**: Apple silicon (M1 or later) | **Tested on macOS 27.** Other versions should work (the code targets macOS 13 and later) but are untested; if it fails to install or misbehaves, please open an issue. No Intel Mac, Windows or Linux |
-| Phone | **iPhone** with Personal Hotspot | Android is **not supported** |
-| Claude | Official Claude Desktop in Applications | Only the Anthropic-signed app |
-
-No Xcode, no Apple developer account, no server.
-
----
-
-## Quick start
-
-### Option 1: let your AI assistant do it
-
-Send this to the coding assistant you use (Codex, Cursor, etc.). **Type the password yourself** when asked:
-
-```text
-Install https://github.com/z3Ra1n/claude-network-guard on this Mac:
-make sure Claude Desktop is fully quit, git clone it to ~/ClaudeNetworkGuard,
-then run ./install.sh. Stop and let me type the admin password myself. Tell me the result.
+```mermaid
+flowchart LR
+  A["Guard UI"] --> B["Background daemon"]
+  B --> C["PF / path monitoring"]
+  A --> D["Controlled Claude Desktop"]
+  D --> E["Controlled child processes"]
+  D --> F["USB relay"]
+  E --> C
+  F --> G["Selected iPhone USB"]
+  C --> G
+  H["Other Mac apps"] --> I["Original network"]
 ```
 
-### Option 2: install it yourself (4 steps)
+USB mode combines a restricted process group, process-level restrictions, macOS PF and an interface-bound relay. VPN and hotspot modes pin the selected system path. The daemon operates independently of the UI; controlled processes are paused during recovery checks. These are design properties, not proof of zero leakage in every fault condition.
 
-**1. Quit Claude completely:** press ⌘Q in Claude. Closing the window is not enough.
+See [architecture](ARCHITECTURE_USB.md) (Chinese).
+</details>
 
-**2. Open Terminal** (⌘ Space, search "Terminal"), paste this line and press Return:
+## Getting started
+
+### Requirements
+
+| Item | Current scope |
+| --- | --- |
+| Mac | Apple Silicon; historical testing mainly on M1 Pro, macOS 27.2/27.2.1 |
+| macOS | Deployment target 13; other versions have not completed compatibility testing |
+| Phone | iPhone with Personal Hotspot; Android not supported |
+| Browser (USB mode) | First-time USB exit approval needs a Chromium browser such as Chrome, Edge or Brave to open the test site; Safari alone cannot complete this step |
+| Claude | Official signed Claude Desktop, not the web client or standalone CLI |
+| Installation | Xcode Command Line Tools and administrator access; no developer account or server required |
+
+### 1. Install
+
+Quit Claude completely (⌘Q). Review the source from a trusted location, then run in the system Terminal:
 
 ```bash
 git clone https://github.com/z3Ra1n/claude-network-guard.git ~/ClaudeNetworkGuard
+cd ~/ClaudeNetworkGuard
+./install.sh
 ```
 
-> If macOS offers to install the command line developer tools, click "Install", then paste the line again.
+The script builds the app locally and installs a privileged background component. Enter the administrator password yourself; never share it with an assistant or another person. If prompted to install Command Line Tools, install them and rerun the script. Keep Guard's background item enabled, and optionally enable notifications.
 
-**3. Paste this line and press Return:**
+> Source-install preview; no Apple notarization claim. Review [install.sh](install.sh) and [component installation](scripts/install-component.sh) before running.
 
-```bash
-cd ~/ClaudeNetworkGuard && ./install.sh
-```
+### 2. Start a session
 
-> It builds on your Mac and takes a few minutes. When asked for a password, type your Mac login password. **Nothing appears while you type; that's normal.** Then press Return.
+1. In a location and context permitted by the service terms, confirm that the official desktop app is already signed in, then quit it.
+2. Select a mode and check the path. For iPhone USB, unlock the phone, trust the Mac and enable Personal Hotspot. Check roaming costs with your carrier.
+3. Open the test website and inspect the observed exit. USB mode opens a temporary clean browser profile; do not sign into any account there.
+4. Approve only if the result meets your requirements. Guard runs startup checks before launching controlled Claude.
+5. If the status turns red, stop interacting with Claude, investigate, then follow the UI to restore or end the session. Stop and quit Claude when finished.
 
-**4. Guard opens when done.** Later, find **Claude Network Guard** in Applications.
+<table>
+<tr><td width="50%" align="center"><b>Before launch · review exit</b></td><td width="50%" align="center"><b>On interruption · block and investigate</b></td></tr>
+<tr><td><img src="docs/images/approve.png" alt="Review exit" width="420"/></td><td><img src="docs/images/cut.png" alt="Blocked session" width="420"/></td></tr>
+</table>
 
-**Then allow two things:**
+## Limitations
 
-| What pops up / where | What to do |
-|---|---|
-| "Background item added" (or System Settings › General › Login Items & Extensions) | Keep Guard **on**; cutting off and blocking depend on it |
-| Guard › Settings › Alerts | Enable, then "Allow", to get a notice when Claude is cut off |
+### Scope: only Claude Desktop launched through Guard
 
-On the iPhone: tap "**Trust** this computer" after plugging in; turn on Settings › Personal Hotspot › "**Allow Others to Join**"; make sure **roaming is on** before you travel.
+| Scenario | Scope |
+| --- | --- |
+| Desktop chat, built-in browser, Code, built-in terminal and commands inheriting the restricted identity | Primary target; some historical device testing |
+| Local MCP, subagents and Cowork | Depends on process identity and execution location; not all MCP implementations or local VM workloads have been verified |
+| Chrome, ego (Egolet), Safari, other external browsers and Claude browser extensions | **Outside the controlled session** |
+| Mobile Claude, web login, independently launched desktop app, standalone Terminal / VS Code CLI | **Outside protection** |
+| Apps opened by Computer Use or AppleScript, system services, simulators | May retain their own network; inheritance is not guaranteed |
 
-> Guard does **not** need Full Disk Access, Accessibility, Screen Recording or Location. If something asks for them in its name, say no.
+> [!WARNING]
+> **Do not sign in to or use Claude in Chrome, ego (Egolet), other external browsers, browser extensions or the mobile app during a controlled session. Do not sign in through the temporary test browser.** OAuth, SSO, reauthentication and account history can leave the controlled process boundary. If sign-in is required, stop protection and use a normal environment permitted by the service terms. Disable Claude auto-launch and close other Claude tabs and extensions.
 
-### Everyday use
+Service-address blocking is a best-effort additional layer, not browser isolation. Shared CDNs, external proxies and uncovered addresses may bypass it. Historical blocking of ego does not establish protection for Chrome or every browser.
 
-**Just keep clicking the button on the home card.**
+### Network and security boundaries
 
-1. **Pick a line, click "Check line".** This does not contact Claude.
-2. **Click "Open test site",** see where the IP is, what type it is and its reputation, then click "Done".
-3. **If you're happy, click "Approve and start".** The IP is checked once more; Claude opens only if it matches.
-4. **When done, click "Stop and quit Claude".**
+- Physical link loss and an unchanged interface with a new public IP are different events. The daemon schedules checks at 250 ms and nominal exit checks around every 5 seconds; these are not hard real-time blocking limits.
+- Mobile carriers often rotate among several exit IPs per connection. Guard samples several rounds during the check and only allows approving the group when every exit belongs to the same carrier and region. A new IP outside the group always blocks; you decide whether to add it (offered only for the same carrier and region).
+- Requests may leave before a change to an unapproved IP is detected. Since 0.9.1, Guard attempts to block after roughly 60 seconds of consecutive unreadable exit checks; actual timing can be longer.
+- PF tampering, network/DNS extensions, unregistered local proxies, shared CDNs and exempt processes can create gaps.
+- Strict DNS affects system resolution and is restored for other apps on disconnection. IPv6, UDP, QUIC, private networks and some direct connections may be unavailable.
+- Guard does not control system notifications, certificate checks, external apps, or IP/location information in screenshots and files. It does not conceal device fingerprints, identity or account history.
+- After UI failure, the daemon may retain protection. A reopened UI can identify and end an orphaned session, but cannot fully reattach it. If the original USB relay port cannot be restored, restart Claude.
+- Approved IPs and session state are stored locally. Masking addresses in the UI does not mean system files or diagnostic data contain no IPs; redact before sharing.
 
-| Card colour | Meaning |
-|---|---|
-| 🔵 Blue | Not protecting |
-| 🟢 Green | Protecting, all good |
-| 🟡 Yellow | Protecting, something to look at |
-| 🔴 Red | Cut off, waiting for you |
+Read [detailed boundaries](BOUNDARIES.md) (Chinese). No promise of zero leakage, fixed exit, subscription availability, account safety or mobile-data costs.
 
-| Approve this IP | Line dropped |
-|:---:|:---:|
-| <img src="docs/images/approve.png" alt="Check and approve the IP" width="400" /> | <img src="docs/images/cut.png" alt="Cut off" width="400" /> |
+## Verification
 
----
+**Implemented does not mean release-verified.** Current source is 0.9.3. Its main USB and hotspot flows were tested on a local Singapore mobile line; other evidence is mainly from earlier versions.
 
-## ⚠️ Boundaries (read before use)
+| Scenario | Evidence |
+| --- | --- |
+| Basic USB and hotspot protection | 0.9.3 on device: check, approve, start and stop passed |
+| Basic system VPN protection | Historical device testing; not repeated since 0.9.2 |
+| USB chat, Code, built-in browser and selected commands | Historical device testing; about 2 hours of continuous 0.9.3 USB use |
+| 0.9.3 approval of a rotating exit group | 0.9.3 on device: 2 rotating exits approved, USB site window and start self-test passed |
+| 0.9.3 user decision on a new exit outside the group | Implemented; not yet seen on device |
+| Cleanup after stop, return to normal mode | 0.9.3 on device (leftover protected processes are ended before rules are removed) |
+| USB disconnect/recovery (pause-then-release since 0.9.1) | Historical testing; new flow and full 0.9.3 capture pending |
+| Old relay port, orphan cleanup, install rollback, component build check | Upgrade and build check exercised in repeated installs; rest pending |
+| Real exit change, sleep/wake, reboot, extended runs, native IPv6 | Not fully verified |
+| Real cross-border roaming, other carriers and plans | Not verified; no Singapore exit guarantee |
 
-### 1. It doesn't change whether you may use Claude
+### Claude subscriptions
 
-Where and how Claude can be used is set by **Anthropic's supported regions and terms of service**. Guard only controls which network Claude's traffic takes. **It does not make any use compliant and makes no promise about how Anthropic treats an IP or account.** Check and follow Anthropic's terms and your local laws yourself.
+| Plan | Validation scope |
+| --- | --- |
+| Pro | Author's regular subscription; historical records cover signed-in desktop sessions. 0.9.3 cross-border roaming validation is pending |
+| Max / Ultra | Not specifically tested; compatibility not guaranteed |
+| Free / Team / Enterprise and others | Not specifically tested; compatibility not guaranteed |
 
-### 2. It covers one thing
+Guard does not provide subscription-specific account protection, **including Pro**. Short-term testing only describes observed network behavior under the tested conditions; it cannot establish account safety. Do not violate supported-region rules or terms for testing.
 
-| | |
-|---|---|
-| ✅ Covered | Claude Desktop **opened from Guard**: chat, Code, built-in browser, terminal panel, and the commands they run |
-| ❌ Not covered | **The Claude phone app**, claude.ai in a browser, browser Claude extensions; they use whatever network they're on |
-| ❌ Not covered | Claude opened from the Dock or Spotlight (Guard closes it during protection) |
-| ❌ Not covered | `claude` you run yourself in Terminal or VS Code |
-| ❌ Not covered | Other apps Claude opens for you (Safari, Xcode, Simulator…); they use their own network |
-
-**To use only your approved IP, don't use Claude on your phone or the web during protection.** Also turn off "open at login" for Claude so it can't go online before you start protection.
-
-### 3. What it can't prevent
-
-- **The few to dozen seconds when the line stays up but the IP silently changes.** Guard checks every 5 seconds. If the IP can't be read at all (poor signal), Claude is cut off after at most 1 minute; a change during that minute goes unnoticed.
-- **IPs written in content.** If a screenshot, page or file shows your IP, Claude can read it. Guard hides IPs by default; don't let Claude open IP-check pages or account sign-in history.
-- **macOS's own traffic**, such as push notifications and certificate checks.
-- **Local proxy ports not set as the system proxy.** A command hard-wired to that port goes out through the proxy.
-
-### 4. Not tested yet
-
-- **Real cross-border roaming** (USB, hotspot and VPN modes are all tested, but not while roaming abroad)
-- Sleep/wake, restart, hours of continuous use
-- Cut-off on a real public-IP change (only simulated)
-- Other Macs and macOS versions, other VPN and proxy apps, native IPv6 networks
-
-What has been tested: [VERIFICATION.md](VERIFICATION.md). Every detailed boundary: [BOUNDARIES.md](BOUNDARIES.md) (Chinese).
-
-### 5. Disclaimer
-
-Provided "as is". The author is not responsible for account restrictions or bans, data charges, data loss or any other consequence. All code is public; feel free to review it.
-
----
+[Historical verification](VERIFICATION.md) · [Reproducible acceptance tests](ACCEPTANCE.md) (Chinese).
 
 ## FAQ
 
-**My browser uses a VPN while Claude is protected over the iPhone cable. Do they interfere?**
-No (tested). The browser keeps using the VPN; Claude uses only the phone.
-
-**If my VPN or proxy app restarts, crashes or falls back to "direct", can my local IP leak to Claude?**
-By the rules and tests, no: when the VPN drops, Claude is cut off within a second; if the proxy goes direct, or another app tries to bypass the VPN to reach Claude, it's blocked and the home screen says "Blocked xxx". The one gap is the exit silently changing while the line stays up (e.g. the proxy switches nodes), so **pin Claude to one fixed node**, not an auto-select, fallback or load-balance group.
-
-**Will other apps eat my roaming data?**
-Not in ① USB mode: only Claude uses the phone. In ② hotspot mode, the whole Mac does.
-
-**Are Claude cloud projects protected?**
-The cloud part runs on Anthropic's servers with their IPs. Viewing and controlling them in the Claude opened by Guard is protected; checking from the phone app or the web is not.
-
-**It turned red?**
-Claude is still open and your chats are there. Reconnect and click "Check and restore". It never restores by itself.
-
-**The IP changed?**
-Back to the original IP: restore directly. A new IP: check, view the site, approve again.
-
-**I need to sign in to Claude again?**
-Sign-in opens an external browser, which is blocked during protection. Stop protection first; with the cable, turn Wi‑Fi off while signing in so the whole Mac uses the phone; then turn Wi‑Fi on and start again from Guard.
-
-**It says it blocked some app?**
-An app outside protection tried to reach Claude over another network and was stopped. Usually a browser Claude extension or a claude.ai tab; close it.
-
-**iPhone not detected?**
-Unlock it, tap "Trust", turn on Personal Hotspot; replug if needed.
-
-**"Both lines have the same exit"?**
-Your Mac's Wi‑Fi is this phone's hotspot. Use another Wi‑Fi, or choose "iPhone hotspot".
-
-**Need a campus or company server?**
-Claude can't reach private networks during protection by default. Add `IP:port` under Settings › Allowed private addresses to allow just that one.
-
-**Guard crashed?**
-Protection continues; the background component and the system firewall do the work.
-
 <details>
-<summary>Best to turn off before starting (Guard warns about most)</summary>
+<summary>Does a Singapore IP prove that use is allowed or safe?</summary>
 
-| Turn off | Why |
-|---|---|
-| Claude Desktop (⌘Q) | It must be opened from Guard to be protected |
-| claude.ai tabs and Claude extensions in browsers | Otherwise they get blocked and keep warning |
-| "System proxy" switch in proxy apps | Guard can't confirm which network that traffic uses. **A system-wide (TUN) VPN is fine** |
-| Company/school security software with a "DNS proxy" | It may take over name lookups. See System Settings › Network › Filters & Proxies |
-
+No. It is an observation about the network exit, not proof of identity, eligibility or an account-risk assessment. Carriers may change routes and providers may use other signals.
 </details>
 
 <details>
-<summary>Not available during protection</summary>
+<summary>Why does Guard approve a group of IPs?</summary>
 
-- Signing in to Claude in an external browser (stop protection first)
-- `sudo` inside Claude
-- Local, campus and company networks (can be allowed one by one)
-- UDP, QUIC, IPv6 (fall back automatically, usually unnoticeable)
-
+Mobile networks often use several exit IPs at once; two connections may show different addresses. Approving a single IP would make launch and recovery fail repeatedly. Guard samples the line, confirms every exit shares one carrier and region, and approves that group. New IPs outside it are never allowed automatically.
 </details>
 
 <details>
-<summary>What Guard contacts</summary>
+<summary>Can USB mode coexist with a Mac VPN?</summary>
 
-No analytics, no server of its own. To check the IP it uses these public services, which see the selected network's IP:
-
-- Cloudflare, AWS `checkip`, ipify, icanhazip: read the public IP
-- `ip.net.coffee`: third-party test site, only when you click
-- `claude.ai`, `api.anthropic.com`: only when you click "Test Claude connection"
-
+One system-wide VPN was tested historically. Other VPNs, transparent proxies and DNS extensions can conflict. If checks fail, stop rather than bypassing checks.
 </details>
 
----
+<details>
+<summary>What if the UI crashes or recovery fails?</summary>
+
+Follow the displayed reason. Recovery requires checking again. If the original relay port is unavailable or the UI finds an orphaned session, end it and restart. Do not keep using Claude if protection cannot be confirmed.
+</details>
+
+<details>
+<summary>Does Guard upload data?</summary>
+
+The project provides no proprietary relay server or telemetry service. Exit checks contact public services such as Cloudflare, AWS checkip, ipify and icanhazip. The optional test website and Claude service probe also send requests to their respective providers, which can see the source IP. See the source and third-party policies.
+</details>
 
 ## Update and uninstall
 
-Stop protection, quit Guard and Claude, then paste into Terminal:
+Stop the session, quit Guard and Claude, then run from the source directory:
 
 ```bash
-cd ~/ClaudeNetworkGuard && git pull && ./install.sh
+git pull --ff-only
+./install.sh
 ```
+
+Uninstall:
 
 ```bash
-cd ~/ClaudeNetworkGuard && ./uninstall.sh
+./uninstall.sh
 ```
 
-## Docs
+Since 0.9.1, Guard includes rollback and partial interrupted-install recovery, not recovery from every system failure. If interrupted or versions disagree, inspect the state and reinstall. Do not launch strict mode until the component is confirmed ready.
 
-| To learn | See |
-|---|---|
-| Every boundary | [BOUNDARIES.md](BOUNDARIES.md) |
-| How it works | [ARCHITECTURE_USB.md](ARCHITECTURE_USB.md) |
-| What each version tested | [VERIFICATION.md](VERIFICATION.md) |
-| Verify it yourself | [ACCEPTANCE.md](ACCEPTANCE.md) |
+## Documentation
 
-## Open source and license
+| Document | Content |
+| --- | --- |
+| [BOUNDARIES.md](BOUNDARIES.md) | Known limitations |
+| [ARCHITECTURE_USB.md](ARCHITECTURE_USB.md) | Technical implementation |
+| [VERIFICATION.md](VERIFICATION.md) | Versioned test evidence |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | Acceptance tests |
 
-**[MIT License](LICENSE)**: all code is public; anyone may use, modify and redistribute it for free.
+## License and feedback
 
-Found a problem? Open an [issue](https://github.com/z3Ra1n/claude-network-guard/issues). Want to improve it? PRs welcome.
+Report issues via [GitHub Issues](https://github.com/z3Ra1n/claude-network-guard/issues) with the Guard version, macOS version, mode and redacted logs. PRs and stars are welcome.
 
-**If it helps you, a ⭐ Star means a lot.**
-
-<sub>Claude is a trademark of Anthropic. This is an independent community project with no affiliation with or endorsement by Anthropic.</sub>
+[MIT License](LICENSE), provided as is. Claude is a trademark of Anthropic. This independent project is not affiliated with or endorsed by Anthropic, NTU, NUS or any carrier.

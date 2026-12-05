@@ -24,9 +24,12 @@ restore_app() {
   if [ -n "$backup" ] && [ -d "$backup" ]; then rm -rf "$target"; ditto "$backup" "$target"; echo "安装被中断，已把 Guard 恢复成原来的版本。"; fi
 }
 trap 'restore_app; exit 130' INT TERM HUP
+# 复制等普通步骤出错（set -e 会直接退出）时同样放回原来的 App。
+trap 'restore_app; exit 1' ERR
+build="$(sed -nE 's/.*static let build = "([^"]+)".*/\1/p' Sources/GuardCore/Contract.swift)"
 rm -rf "$target"
 ditto "build/Claude Network Guard.app" "$target"
-if ! sudo bash "$target/Contents/Resources/install-component.sh" "$target/Contents/MacOS" "$(id -u)"; then
+if ! sudo bash "$target/Contents/Resources/install-component.sh" "$target/Contents/MacOS" "$(id -u)" "$build"; then
   # 组件脚本失败时会保留或换回旧组件；App 也换回旧版，保持前后台一致。
   if [ -n "$backup" ]; then
     rm -rf "$target"; ditto "$backup" "$target"
@@ -36,7 +39,7 @@ if ! sudo bash "$target/Contents/Resources/install-component.sh" "$target/Conten
   fi
   exit 1
 fi
-trap - INT TERM HUP
+trap - INT TERM HUP ERR
 if [ -n "$backup" ]; then rm -rf "$(dirname "$backup")"; fi
 # 旧名字的版本用同一份设置，装好新版后移除。
 # 系统按标识找图标和通知，同标识的副本只能留一份，否则通知会显示旧图标。

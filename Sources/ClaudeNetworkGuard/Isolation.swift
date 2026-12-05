@@ -28,25 +28,27 @@ struct IsolationProof: Decodable, Equatable, Sendable {
     }
 
     /// usb 为绑定网卡测得的 USB 出口，other 为 Mac 默认线路出口。
-    func rows(usb: String, other: String) -> [Row] {
-        [
-            Row(id: "TCP 默认路径", passed: tcp == usb || (locked == true && tcp.isEmpty),
+    /// 手机运营商会在几个出口之间轮换：exits 是认可的那组，落在组里的也算走了 USB。
+    func rows(usb: String, other: String, exits: Set<String> = []) -> [Row] {
+        let viaUSB: (String) -> Bool = { !$0.isEmpty && ($0 == usb || exits.contains($0)) && $0 != other }
+        return [
+            Row(id: "TCP 默认路径", passed: viaUSB(tcp) || (locked == true && tcp.isEmpty),
                 detail: tcp.isEmpty ? (locked == true ? "已拒绝（锁死模式）" : "未连通") : "出口 \(tcp)"),
-            Row(id: "TCP 强行绑定原线路", passed: tcpForced.isEmpty || tcpForced == usb,
-                detail: tcpForced.isEmpty ? "已拒绝" : tcpForced == usb ? "被改回 USB" : "泄漏到 \(tcpForced)"),
-            Row(id: "本机转发器", passed: relay == usb, detail: relay.flatMap { $0.isEmpty ? nil : "出口 \($0)" } ?? "未连通"),
+            Row(id: "TCP 强行绑定原线路", passed: tcpForced.isEmpty || viaUSB(tcpForced),
+                detail: tcpForced.isEmpty ? "已拒绝" : viaUSB(tcpForced) ? "被改回 USB" : "泄漏到 \(tcpForced)"),
+            Row(id: "本机转发器", passed: viaUSB(relay ?? ""), detail: relay.flatMap { $0.isEmpty ? nil : "出口 \($0)" } ?? "未连通"),
             Row(id: "QUIC / HTTP3", passed: !quic && !quicForced, detail: quic || quicForced ? "原线路仍可用" : "已封锁"),
             Row(id: "局域网直连", passed: lan != true, detail: lan == true ? "仍可直连" : "已封锁"),
             Row(id: "IPv6", passed: !ipv6, detail: ipv6 ? "仍可直连" : "已封锁"),
             Row(id: "DNS（TCP 53）", passed: dnsTCP == false, detail: dnsTCP == nil ? "没有测" : dnsTCP == true ? "仍可连接" : "已封锁", blocking: confined != false),
-            Row(id: "其他 UDP", passed: udp.isEmpty || udp == usb,
-                detail: udp.isEmpty ? "已拒绝" : udp == usb ? "出口为 USB" : confined == false
+            Row(id: "其他 UDP", passed: udp.isEmpty || viaUSB(udp),
+                detail: udp.isEmpty ? "已拒绝" : viaUSB(udp) ? "出口为 USB" : confined == false
                     ? "它不支持进程级限制，由审计发现后封锁" : "泄漏到 \(udp)", blocking: confined != false)
         ]
     }
 
-    func passed(usb: String, other: String) -> Bool {
-        usb != other && rows(usb: usb, other: other).allSatisfy { $0.passed || !$0.blocking }
+    func passed(usb: String, other: String, exits: Set<String> = []) -> Bool {
+        usb != other && rows(usb: usb, other: other, exits: exits).allSatisfy { $0.passed || !$0.blocking }
     }
 }
 
@@ -98,7 +100,8 @@ final class IsolationModel: ObservableObject {
 
     /// 安装脚本在 App 包内；组件版本必须与 App 一致。
     var installed: Bool { status != nil }
-    var current: Bool { status?.version == GuardContract.version }
+    /// 版本号和构建号都要对上：同一版本号下改过行为的组件也算不配套。
+    var current: Bool { status?.version == GuardContract.version && status?.build == GuardContract.build }
     var ready: Bool { installed && current }
 
     #if DEBUG
@@ -148,7 +151,7 @@ final class IsolationModel: ObservableObject {
         message = nil
         Task {
             func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            let command = "/bin/bash " + quoted(path) + " " + quoted(tools) + " \(getuid())"
+            let command = "/bin/bash " + quoted(path) + " " + quoted(tools) + " \(getuid()) " + quoted(GuardContract.build)
             let literal = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             let source = "do shell script \"\(literal)\" with prompt \"Claude Network Guard 需要管理员授权来管理网络隔离组件。\" with administrator privileges"
             let result = await NativeDiagnostics.command("/usr/bin/osascript", ["-e", source], timeout: 180)
@@ -211,8 +214,13 @@ final class IsolationModel: ObservableObject {
         case "mode_mismatch": "上一场会话的进程尚未退出"
         case "daemon_restarted", "daemon_stopped": "隔离守护进程重启过"
         case "user_blocked": "已手动断网"
-        case "exit_changed": "公网 IP 和你认可的不一样了"
+        case "exit_changed": "出口变成了一个不在你认可那组里的 IP"
+        case "invalid_exit": "认可的出口 IP 格式不对"
         case "hold_timeout": "恢复检查没有按时完成，已保持断网"
+        case "hold_failed": "恢复时没能暂停 Claude，已保持断网"
+        case "resume_stale": "恢复检查期间线路或状态变了，这次恢复作废，已保持断网"
+        case "arm_failed": "恢复没有完成，已保持断网"
+        case "cleanup_incomplete": "保护规则没有撤销干净，请再点一次结束；仍不行就重启 Mac"
         case "exit_unverified": "超过 1 分钟没能确认公网 IP，已断网"
         case "relay_port_busy", "relay_port_unknown": "Claude 原来用的转发通道接不回来了，请停止保护后重新启动 Claude"
         case "invalid_allowed": "允许的内网地址写得不对"

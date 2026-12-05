@@ -200,4 +200,52 @@ final class IsolationTests: XCTestCase {
         object["exitCheckedAt"] = nil
         XCTAssertNoThrow(try JSONDecoder().decode(ControlStatus.self, from: JSONSerialization.data(withJSONObject: object)))
     }
+
+    /// 恢复时后台靠它确认 Claude 真的停住了才继续；停不住就保持断网。
+    func testStoppedDetectsSIGSTOP() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate() }
+        let pid = child.processIdentifier
+        XCTAssertEqual(ProcessAudit.stopped(pid), false)
+        kill(pid, SIGSTOP)
+        var stopped = false
+        for _ in 0..<50 where !stopped { stopped = ProcessAudit.stopped(pid) == true; if !stopped { usleep(10_000) } }
+        XCTAssertTrue(stopped)
+        kill(pid, SIGCONT)
+        usleep(50_000)
+        XCTAssertEqual(ProcessAudit.stopped(pid), false)
+        kill(pid, SIGKILL)
+        child.waitUntilExit()
+        XCTAssertNil(ProcessAudit.stopped(pid))
+        XCTAssertTrue(ProcessAudit.haltedOrGone(pid), "已退出的进程不应让恢复卡住")
+    }
+
+    /// 正在运行的进程不能被当成已暂停。
+    func testRunningProcessIsNotHalted() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate(); child.waitUntilExit() }
+        XCTAssertFalse(ProcessAudit.haltedOrGone(child.processIdentifier))
+        kill(child.processIdentifier, SIGSTOP)
+        var halted = false
+        for _ in 0..<50 where !halted { halted = ProcessAudit.haltedOrGone(child.processIdentifier); if !halted { usleep(10_000) } }
+        XCTAssertTrue(halted)
+        kill(child.processIdentifier, SIGCONT)
+    }
+
+    /// resume 必须带回 arm 给的编号；旧组件的回复没有构建号，界面据此判为不配套。
+    func testHoldIDAndBuildRoundTrip() throws {
+        let request = ControlRequest(.resume, holdID: "abc")
+        let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+        XCTAssertEqual(decoded.holdID, "abc")
+        XCTAssertEqual(ControlStatus().build, GuardContract.build)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ControlStatus())) as! [String: Any]
+        old["build"] = nil
+        XCTAssertNil(try JSONDecoder().decode(ControlStatus.self, from: JSONSerialization.data(withJSONObject: old)).build)
+    }
 }

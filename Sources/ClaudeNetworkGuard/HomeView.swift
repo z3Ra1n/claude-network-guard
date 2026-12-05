@@ -27,11 +27,29 @@ struct HomeView: View {
                 }
                 default: idle(stage, now)
                 }
+                if let pending = session.pendingExit, pending.mode == session.protectionMode { newExit(pending) }
                 }
             }
             .animation(.easeOut(duration: 0.2), value: stage)
         }
     }
+
+    /// 启动或恢复时看到了没认可过的出口 IP：由用户判断放不放行。只有同运营商、同地区才给放行按钮。
+    @ViewBuilder private func newExit(_ pending: GuardSession.PendingExit) -> some View {
+        let place = [pending.carrier, pending.country.map(region)].compactMap { $0 }.joined(separator: "，")
+        let shown = hideAddresses ? "\(pending.addresses.count) 个（已隐藏）" : pending.addresses.joined(separator: "、")
+        Panel(title: "出现了没认可过的出口 IP", note: pending.sameLine
+              ? "手机运营商常同时用几个出口。这个新 IP 和你认可的那组是同一运营商、同一地区。放行后它会加进那组，再点启动或恢复。"
+              : "它和你认可的那组不是同一运营商或同一地区，不能放行。请停止保护，重新检查线路。", rows: true) {
+            StateRow(title: "新 IP", value: shown, tone: pending.sameLine ? .warning : .failed)
+            StateRow(title: "运营商和地区", value: place.isEmpty ? "没查到" : place, tone: .off) {
+                if pending.sameLine { Button("放行", action: session.allowPendingExit) }
+                Button("不放行", action: session.dismissPendingExit)
+            }
+        }
+    }
+
+    private func region(_ code: String) -> String { Locale(identifier: "zh_CN").localizedString(forRegionCode: code) ?? code }
 
     /// 界面重开后发现后台还有一场会话。
     @ViewBuilder private var orphan: some View {
@@ -128,7 +146,12 @@ struct HomeView: View {
         let checked = [Stage.check, .checking].contains(stage) == false
         return Panel(title: "线路检查", rows: true) {
             ForEach(health.facts) { StateRow(title: $0.label, value: $0.value, tone: .off) }
-            ForEach(health.tiles.filter { !["你的认可", "Claude 能不能用"].contains($0.title) }) { TileRow(tile: $0, showAction: false) }
+            let grouped = session.lineCheck.map { $0.mode == session.protectionMode && $0.group.count > 1 } ?? false
+            if grouped, let check = session.lineCheck {
+                StateRow(title: "出口 IP", value: "共 \(check.group.count) 个，运营商会在它们之间轮换" + (check.problem == nil ? "，同一运营商、同一地区" : ""),
+                         tone: check.problem == nil ? .positive : .warning)
+            }
+            ForEach(health.tiles.filter { !["你的认可", "Claude 能不能用"].contains($0.title) && !(grouped && $0.title == "公网 IP") }) { TileRow(tile: $0, showAction: false) }
             StateRow(title: "检测网站", value: session.siteOpenedFor != nil && session.siteOpenedFor == session.lineCheck?.address ? "已看过" : "还没看", tone: .off) {
                 Button(stage == .site ? "打开" : "再看一次", action: session.openSite).disabled(!checked || session.openingThirdParty || session.siteTesting || session.releasing || session.active)
             }
@@ -138,7 +161,8 @@ struct HomeView: View {
             }
             if session.protectionMode != .current {
                 let ok = session.isApproved(session.protectionMode, session.lineCheck?.address)
-                StateRow(title: "你的认可", value: ok ? "已认可，24 小时内有效，IP 一变就不算数" : "看过网站、觉得可以再认可", tone: ok ? .positive : .off) {
+                let count = session.approvedGroup(session.protectionMode)?.count ?? session.lineCheck?.group.count ?? 1
+                StateRow(title: "你的认可", value: ok ? "已认可 \(count) 个出口 IP，24 小时内有效，组外的 IP 不算数" : "看过网站、觉得可以再认可（会认可这组 \(count) 个）", tone: ok ? .positive : .off) {
                     if ok, !session.active { Button("取消", action: session.revokeLine) }
                 }
             }
@@ -231,7 +255,7 @@ struct HomeView: View {
             Button("检查并恢复", action: session.recoverLine).primaryButton(inverted: true).disabled(session.recovering || session.stopping)
         }
         Text("聊天内容都在。不会自动恢复，要你点一下。" + (session.protectionMode == .usb ? "恢复前 Wi‑Fi 也要开着。" : "")).font(.callout).padding(.horizontal, 4)
-        Panel(title: "公网 IP 变了？", note: "原来的 IP 可以直接恢复。换了新 IP，先走完这三步。", rows: true) {
+        Panel(title: "公网 IP 变了？", note: "还在认可那组里的 IP 可以直接恢复。出现新 IP 时，点“检查并恢复”会列出来：同一运营商、同一地区的由你决定放不放行；其他情况走完这三步，重新认可一组。", rows: true) {
             StateRow(title: "1  检查新 IP", value: check?.problem ?? (checked ? "检查通过" : "Claude 仍然断网"), tone: check?.problem != nil ? .failed : checked ? .positive : .off) {
                 if session.checkingNetwork { ProgressView().controlSize(.small) } else { Button("检查", action: session.inspectNativeNetwork).disabled(session.recovering) }
             }

@@ -6,6 +6,15 @@ struct NativeNetworkMonitor: Sendable {
         var country: String? = nil
         var sources: [String] = []
         var disagrees = false
+        /// 各来源读到的不同地址（含 address）。
+        var all: [String] = []
+
+        /// 所有来源读到的地址都在认可的那组里：手机运营商按连接轮换出口，不算“说法不一”。
+        mutating func accept(_ group: Set<String>) {
+            let seen = all.isEmpty ? [address] : all
+            guard !group.isEmpty, seen.allSatisfy(group.contains) else { return }
+            disagrees = false
+        }
     }
 
     struct Baseline: Equatable, Sendable {
@@ -13,12 +22,19 @@ struct NativeNetworkMonitor: Sendable {
         let exits: [IPFamily: Exit]
         /// 内核已把受保护应用限制在 IPv4 时，IPv6 地址轮换不算变化。
         var ipv4Only = false
+        /// 用户认可的那组出口：在组内轮换不算变化。
+        var allowed: Set<String> = []
 
         func sameRoutes(_ other: [IPFamily: Route]) -> Bool { ipv4Only ? other[.v4] == routes[.v4] : other == routes }
 
         func change(routes: [IPFamily: Route], exits: [IPFamily: Exit]) -> Failure? {
             if !sameRoutes(routes) { return .routeChanged }
-            if ipv4Only { return exits[.v4]?.address == self.exits[.v4]?.address ? nil : .exitChanged }
+            if ipv4Only {
+                guard let now = exits[.v4] else { return .exitChanged }
+                let seen = now.all.isEmpty ? [now.address] : now.all
+                let ok = seen.allSatisfy { $0 == self.exits[.v4]?.address || allowed.contains($0) }
+                return ok ? nil : .exitChanged
+            }
             if exits.mapValues(\.address) != self.exits.mapValues(\.address) { return .exitChanged }
             return nil
         }
@@ -83,7 +99,10 @@ struct NativeNetworkMonitor: Sendable {
     static func consensus(_ readings: [(Source, Exit)]) -> Exit? {
         guard var first = readings.first?.1 else { return nil }
         first.sources = readings.map { $0.0.name }
-        first.disagrees = Set(readings.map { $0.1.address }).count > 1
+        var all: [String] = []
+        for (_, exit) in readings where !all.contains(exit.address) { all.append(exit.address) }
+        first.all = all
+        first.disagrees = all.count > 1
         return first
     }
 

@@ -100,7 +100,10 @@ final class HealthOverviewTests: XCTestCase {
     }
 
     func testApprovalCoversOnlySameModeAddressAndDay() {
-        let line = ApprovedLine(mode: NativeProtectionMode.usb.rawValue, address: "198.51.100.7", date: now)
+        let legacy = ApprovedLine(mode: NativeProtectionMode.usb.rawValue, address: "198.51.100.7", date: now)
+        XCTAssertFalse(legacy.complete)
+        XCTAssertFalse(legacy.covers(.usb, "198.51.100.7", now: now), "旧版认可没记运营商，要重新认可")
+        let line = ApprovedLine(mode: NativeProtectionMode.usb.rawValue, address: "198.51.100.7", date: now, asn: "64500", country: "SG")
         XCTAssertTrue(line.covers(.usb, "198.51.100.7", now: now.addingTimeInterval(60)))
         XCTAssertFalse(line.covers(.usb, "198.51.100.8", now: now))
         XCTAssertFalse(line.covers(.usb, nil, now: now))
@@ -109,12 +112,54 @@ final class HealthOverviewTests: XCTestCase {
         XCTAssertFalse(line.covers(.usb, "198.51.100.7", now: now.addingTimeInterval(-60)))
     }
 
-    func testLineCheckNeedsAgreeingSources() {
-        XCTAssertNil(LineCheck.problem(main: usbExit, others: [usbExit.address], region: nil))
-        XCTAssertNotNil(LineCheck.problem(main: nil, others: [usbExit.address], region: nil))
-        XCTAssertNotNil(LineCheck.problem(main: usbExit, others: [], region: nil))
-        XCTAssertNotNil(LineCheck.problem(main: usbExit, others: ["203.0.113.1"], region: nil))
-        XCTAssertNotNil(LineCheck.problem(main: usbExit, others: [usbExit.address], region: "JP"))
+    /// 手机运营商同时用几个出口：同一运营商、同一地区才允许整组认可。
+    func testExitGroupNeedsSameCarrierAndRegion() {
+        typealias Item = ExitGroup.Item
+        let a = Item(address: "198.51.100.7", asn: "AS45143", name: "SINGTEL", country: "SG")
+        let b = Item(address: "198.51.100.9", asn: "AS45143", name: "SINGTEL", country: "SG")
+        XCTAssertNil(ExitGroup(items: [a, b], readings: 6).problem(region: nil, missing: "m"))
+        XCTAssertNil(ExitGroup(items: [a, b], readings: 6).problem(region: "SG", missing: "m"))
+        XCTAssertEqual(ExitGroup().problem(region: nil, missing: "m"), "m")
+        XCTAssertNotNil(ExitGroup(items: [a], readings: 1).problem(region: nil, missing: "m"), "只有一个来源时不能互相核对")
+        XCTAssertNotNil(ExitGroup(items: [a, Item(address: "203.0.113.1", asn: "AS9506", name: "OTHER", country: "SG")], readings: 6).problem(region: nil, missing: "m"))
+        XCTAssertNotNil(ExitGroup(items: [a, Item(address: "203.0.113.1", asn: "AS45143", name: "SINGTEL", country: "MY")], readings: 6).problem(region: nil, missing: "m"))
+        XCTAssertNotNil(ExitGroup(items: [a, Item(address: "203.0.113.1", asn: nil, country: "SG")], readings: 6).problem(region: nil, missing: "m"), "查不到运营商不能认可")
+        XCTAssertNotNil(ExitGroup(items: [a, b], readings: 6).problem(region: "JP", missing: "m"))
+        XCTAssertTrue(ExitGroup(items: [b], readings: 2).sameLine(asn: "AS45143", country: "SG"))
+        XCTAssertFalse(ExitGroup(items: [b], readings: 2).sameLine(asn: "AS9506", country: "SG"))
+        XCTAssertFalse(ExitGroup(items: [b], readings: 2).sameLine(asn: nil, country: "SG"), "旧版认可没有运营商信息时不能直接放行")
+    }
+
+    func testApprovedGroupCoversEveryMemberOnly() {
+        let line = ApprovedLine(mode: NativeProtectionMode.hotspot.rawValue, address: "198.51.100.7", date: now,
+                                addresses: ["198.51.100.7", "198.51.100.9"], asn: "AS45143", country: "SG")
+        XCTAssertTrue(line.covers(.hotspot, "198.51.100.9", now: now))
+        XCTAssertFalse(line.covers(.hotspot, "198.51.100.8", now: now), "组外的新 IP 不放行")
+        let old = try! JSONDecoder().decode(ApprovedLine.self, from: Data(#"{"mode":"iPhone 热点","address":"198.51.100.7","date":0}"#.utf8))
+        XCTAssertEqual(old.group, ["198.51.100.7"])
+    }
+
+    func testRotatingExitInsideGroupIsNotAChange() {
+        var exit = NativeNetworkMonitor.Exit(address: "198.51.100.7")
+        exit.all = ["198.51.100.7", "198.51.100.9"]; exit.disagrees = true
+        var baseline = NativeNetworkMonitor.Baseline(routes: [:], exits: [.v4: exit], ipv4Only: true)
+        baseline.allowed = ["198.51.100.7", "198.51.100.9"]
+        var now = exit; now.accept(baseline.allowed)
+        XCTAssertFalse(now.disagrees)
+        XCTAssertNil(baseline.change(routes: [:], exits: [.v4: now]))
+        var outside = NativeNetworkMonitor.Exit(address: "198.51.100.9"); outside.all = ["198.51.100.9", "203.0.113.1"]; outside.disagrees = true
+        outside.accept(baseline.allowed)
+        XCTAssertTrue(outside.disagrees)
+        XCTAssertEqual(baseline.change(routes: [:], exits: [.v4: outside]), .exitChanged)
+    }
+
+    func testServiceProbeAcceptsAnyAddressInGroup() {
+        let body = "authentication_error"
+        XCTAssertEqual(ServiceProbe.judge(seen: "198.51.100.9", expected: "198.51.100.7", status: 401, body: body, group: ["198.51.100.7", "198.51.100.9"]), .usable)
+        XCTAssertEqual(ServiceProbe.judge(seen: "203.0.113.1", expected: "198.51.100.7", status: 401, body: body, group: ["198.51.100.7", "198.51.100.9"]), .differentExit)
+    }
+
+    func testLineCheckUsableWindow() {
         var check = LineCheck(mode: .usb, date: now, address: usbExit.address)
         XCTAssertTrue(check.usable(for: .usb, now: now))
         XCTAssertFalse(check.usable(for: .vpn, now: now))

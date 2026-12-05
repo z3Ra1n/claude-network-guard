@@ -46,6 +46,20 @@ public enum ProcessAudit {
         }
     }
 
+    /// 进程是否已停住（SIGSTOP 生效）。进程已不存在或已成僵尸时返回 nil。
+    public static func stopped(_ pid: pid_t) -> Bool? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size, info.pbsi_status != UInt32(SZOMB) else { return nil }
+        return info.pbsi_status == UInt32(SSTOP)
+    }
+
+    /// 已确认停住，或确认已经不存在（kill 0 返回 ESRCH）。读不到状态又不能确认退出时返回 false（按“没停住”处理）。
+    public static func haltedOrGone(_ pid: pid_t) -> Bool {
+        if let stopped = stopped(pid) { return stopped }
+        return Darwin.kill(pid, 0) == -1 && errno == ESRCH
+    }
+
     public static func members(of gid: gid_t, in all: [ProcessEntry]) -> [ProcessEntry] {
         all.filter { $0.gid == gid || $0.realGID == gid }
     }

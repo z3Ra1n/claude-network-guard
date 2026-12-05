@@ -2,3 +2,8 @@
 build/
 __pycache__/
 .DS_Store
+# 本机测试脚本与私人验收输出（含出口地址），不进仓库
+local/
+*.pcap
+*.pcapng
+faults*.txt

@@ -15,13 +15,16 @@ pkill -f /Library/PrivilegedHelperTools/AppNetworkGuard/guardrelay 2>/dev/null
 for part in rules nat; do for anchor in 300.AppNetworkGuard 301.AppNetworkGuardSockets 302.AppNetworkGuardService; do pfctl -q -a "com.apple/${anchor}" -F "$part" 2>/dev/null; done; done
 left=""
 for anchor in 300.AppNetworkGuard 301.AppNetworkGuardSockets 302.AppNetworkGuardService; do
-  [ -n "$(pfctl -a "com.apple/${anchor}" -sr 2>/dev/null)$(pfctl -a "com.apple/${anchor}" -sn 2>/dev/null)" ] && left="$left $anchor"
+  # 读不出来也算没确认清除，不能当成空。
+  rules="$(pfctl -a "com.apple/${anchor}" -sr 2>/dev/null)" || { left="$left $anchor"; continue; }
+  nat="$(pfctl -a "com.apple/${anchor}" -sn 2>/dev/null)" || { left="$left $anchor"; continue; }
+  [ -n "$rules$nat" ] && left="$left $anchor"
 done
 for file in /etc/resolver/*; do [ -f "$file" ] && head -1 "$file" | grep -q '^# App Network Guard' && rm -f "$file"; done
 [ -f /var/db/appnetworkguard/tso.saved ] && sysctl -w net.inet.tcp.tso="$(cat /var/db/appnetworkguard/tso.saved)" >/dev/null
 rmdir /etc/resolver 2>/dev/null
 rm -f "/Library/LaunchDaemons/$label.plist" /var/log/appnetworkguard.log
-rm -rf /Library/PrivilegedHelperTools/AppNetworkGuard /var/db/appnetworkguard /var/run/appnetworkguard
+rm -rf /Library/PrivilegedHelperTools/AppNetworkGuard /Library/PrivilegedHelperTools/AppNetworkGuard.new /Library/PrivilegedHelperTools/AppNetworkGuard.old /var/db/appnetworkguard /var/run/appnetworkguard
 [ -n "$gid" ] && dseditgroup -o delete appnetguard
 if [ -n "$left" ]; then
   echo "隔离组件的文件已移除，但这些防火墙规则没能清除：$left"
