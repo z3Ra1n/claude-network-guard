@@ -99,7 +99,7 @@ extension GuardSession {
         // 线路检查花了几秒：这期间会话可能已被取消或换掉，过期的任务不能再去改后台。
         guard wanted() else { throw USBFailure(title: "已取消", detail: "会话已经结束或换掉，没有改动保护。") }
         let status = try await IsolationModel.command(.init(.arm, mode: .usb, interface: line.interface,
-                                                            domains: selection.serviceHosts, strictDNS: isolation.strictDNS && !isolation.lockdown, confined: selection.canConfine, expectedExit: usb.address, expectedExits: requireApproval ? approvedGroup(.usb) : nil, allowed: requireApproval ? allowed.map(\.text) : [], hold: true,
+                                                            domains: selection.serviceHosts, strictDNS: isolation.strictDNS && !isolation.lockdown, confined: selection.canConfine, expectedExit: usb.address, expectedExits: requireApproval ? approvedGroup(.usb) : (lineCheck?.mode == .usb ? lineCheck?.group : nil), allowed: requireApproval ? allowed.map(\.text) : [], hold: true,
                                                             relayPort: lineCut || recovering ? usbRelayPort : nil))
         guard let port = status.relayPort else {
             await blockIfOurs()
@@ -192,7 +192,9 @@ extension GuardSession {
                 setState("正在用 USB 打开检测网站", "看完回到 Guard，觉得可以就认可这个 IP，再点“看完了”。")
                 while usbRun(run), !stopping, !app.isTerminated {
                     if let status = isolation.status, status.state != .armed {
-                        await stopNative(run, title: "检测已中断", detail: IsolationModel.explain(status.reason ?? "状态异常") + "。")
+                        // 检测时还没认可，后台核对的是刚才检查到的那组出口。
+                        let why = status.reason == "exit_changed" ? "出口换成了刚才检查时没见过的 IP，请重新检查线路" : IsolationModel.explain(status.reason ?? "状态异常")
+                        await stopNative(run, title: "检测已中断", detail: why + "。")
                         return
                     }
                     try? await Task.sleep(for: .seconds(1))

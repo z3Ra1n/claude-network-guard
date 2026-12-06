@@ -68,7 +68,7 @@ struct HomeView: View {
         let check = session.lineCheck, checked = check?.usable(for: session.protectionMode, now: now) == true
         return Stage.of(.init(active: session.active, siteTesting: session.siteTesting, cut: session.lineCut, launched: session.runningApp != nil, mode: session.protectionMode,
                               claude: session.claude, claudeRunning: surroundings.claudeRunning, installed: isolation.installed, current: isolation.current,
-                              checking: session.checkingNetwork, checked: checked, seen: checked && session.siteOpenedFor != nil && session.siteOpenedFor == check?.address,
+                              checking: session.checkingNetwork, checked: checked, seen: checked && session.siteSeen,
                               approved: checked && session.isApproved(session.protectionMode, check?.address)))
     }
 
@@ -152,7 +152,7 @@ struct HomeView: View {
                          tone: check.problem == nil ? .positive : .warning)
             }
             ForEach(health.tiles.filter { !["你的认可", "Claude 能不能用"].contains($0.title) && !(grouped && $0.title == "公网 IP") }) { TileRow(tile: $0, showAction: false) }
-            StateRow(title: "检测网站", value: session.siteOpenedFor != nil && session.siteOpenedFor == session.lineCheck?.address ? "已看过" : "还没看", tone: .off) {
+            StateRow(title: "检测网站", value: session.siteSeen ? "已看过" : "还没看", tone: .off) {
                 Button(stage == .site ? "打开" : "再看一次", action: session.openSite).disabled(!checked || session.openingThirdParty || session.siteTesting || session.releasing || session.active)
             }
             let probe = session.probe.flatMap { $0.address == session.lineCheck?.address ? $0 : nil }
@@ -248,7 +248,7 @@ struct HomeView: View {
 
     @ViewBuilder private func cut(_ now: Date) -> some View {
         let check = session.lineCheck, checked = check?.usable(for: session.protectionMode, now: now) == true
-        let seen = checked && session.siteOpenedFor != nil && session.siteOpenedFor == check?.address
+        let seen = checked && session.siteSeen
         let approved = checked && session.isApproved(session.protectionMode, check?.address)
         StatusCard(tone: .failed, icon: "shield.slash.fill", title: session.recovering ? "正在检查线路" : session.title, detail: session.detail, busy: session.recovering) {
             Button("停止并退出 Claude", action: session.stop).buttonStyle(HeroButtonStyle()).disabled(session.stopping)

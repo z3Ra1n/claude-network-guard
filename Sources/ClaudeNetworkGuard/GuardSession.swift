@@ -236,7 +236,7 @@ final class GuardSession: ObservableObject {
     /// 当前可以认可的 IP：检查通过，并且在这个 IP 上打开过检测网站。
     var approvable: String? {
         guard protectionMode != .current, let check = lineCheck, check.usable(for: protectionMode, now: Date()), let address = check.address,
-              siteOpenedFor == address else { return nil }
+              siteSeen else { return nil }
         return address
     }
 
@@ -259,6 +259,12 @@ final class GuardSession: ObservableObject {
     }
 
     func setSiteTesting(_ value: Bool) { siteTesting = value }
+    /// 在当前检查到的这组出口上看过检测网站。运营商会轮换出口，看网站时读到组里任一个都算。
+    var siteSeen: Bool {
+        guard let check = lineCheck, let seen = siteOpenedFor else { return false }
+        return check.contains(seen)
+    }
+
     func siteOpened(_ address: String?, line: String) {
         siteOpenedFor = address
         noteThirdParty("已打开检测网站。看完觉得可以，再点“认可这个 IP”。", line: line, verb: "打开")
@@ -863,7 +869,7 @@ final class GuardSession: ObservableObject {
     func stopNative(_ run: UUID, title: String, detail: String) async {
         guard monitoredRun == run, let app = monitoredApp else { return }
         stopping = true
-        setState("正在停止 Claude", detail)
+        setState(siteTesting ? "正在关闭检测窗口" : "正在停止 Claude", detail)
         if !app.isTerminated {
             processExitCheck.captureChildren(of: app.processIdentifier)
             app.terminate()
@@ -958,7 +964,9 @@ final class GuardSession: ObservableObject {
         stopping = true
         if let run = monitoredRun {
             if monitoredApp != nil {
-                Task { await stopNative(run, title: "会话已停止", detail: "已退出从 Guard 启动的 Claude。") }
+                // 检测网站用的是临时浏览器窗口，不是 Claude。
+                let (title, detail) = siteTesting ? ("检测窗口已关闭", "已恢复普通模式。") : ("会话已停止", "已退出从 Guard 启动的 Claude。")
+                Task { await stopNative(run, title: title, detail: detail) }
             } else {
                 setState("正在取消启动", "正在结束本次启动流程。")
             }
