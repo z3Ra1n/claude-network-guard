@@ -34,7 +34,7 @@ final class SnapshotTests: XCTestCase {
 
         func shot(_ name: String, page: Page = .home, status: ControlStatus?, around: Surroundings = .init(), claudeRunning: Bool = false, width: CGFloat = 1040, height: CGFloat = 860, dark: Bool = false, prepare: (GuardSession) -> Void) throws {
             let session = GuardSession(), model = GuardModel(), surroundings = SurroundingsModel()
-            UserDefaults.standard.set(name != "home-first", forKey: "introSeen")
+            UserDefaults.standard.set(true, forKey: "guideShown")
             session.isolation.preview(status)
             surroundings.preview(around, running: claudeRunning)
             prepare(session)
@@ -80,5 +80,16 @@ final class SnapshotTests: XCTestCase {
             try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder + "/\(name).png"))
         }
         try shot("missing", status: idle) { $0.preview(claude: .missing, mode: .hotspot) }
+        for dark in [false, true] {
+            let host = NSHostingView(rootView: IntroSheet(openHelp: {}, done: {}))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.contentView = host
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder + "/intro\(dark ? "-dark" : "").png"))
+        }
     }
 }

@@ -28,10 +28,7 @@ struct MenuCard: View {
                 }
             }
             HStack {
-                Button("打开主窗口") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: "dashboard")
-                }
+                Button("打开主窗口") { DashboardWindow.show(openWindow) }
                 Spacer()
                 Button("退出 Guard") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }

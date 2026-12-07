@@ -22,6 +22,8 @@ struct Dashboard: View {
     @StateObject private var page: ViewState<Page>
     /// 默认隐藏：受保护的 Claude 可能会截到这个窗口。
     @AppStorage("maskNetworkAddresses") private var hideAddresses = true
+    /// 第一次打开时的提示只弹一次，不管用哪个按钮关掉。
+    @AppStorage("guideShown") private var guideShown = false
 
     init(model: GuardModel, session: GuardSession, isolation: IsolationModel, surroundings: SurroundingsModel, page: Page = .home) {
         self.model = model
@@ -46,6 +48,9 @@ struct Dashboard: View {
         .background(Color.paper)
         .tint(Color.guardAccent)
         .frame(minWidth: 840, minHeight: 600)
+        .sheet(isPresented: Binding(get: { !guideShown }, set: { if !$0 { guideShown = true } })) {
+            IntroSheet(openHelp: { guideShown = true; page.value = .help }, done: { guideShown = true })
+        }
     }
 
     @ViewBuilder private var content: some View {

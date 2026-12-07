@@ -10,7 +10,6 @@ struct HomeView: View {
     @ObservedObject var surroundings: SurroundingsModel
     @Binding var hideAddresses: Bool
     let open: (Page) -> Void
-    @AppStorage("introSeen") private var introSeen = false
 
     var body: some View {
         // 结论会随时间变化（过期、久未核对），5 秒刷新一次足够。
@@ -82,7 +81,6 @@ struct HomeView: View {
             primary(stage)
         }
         LineSwitch(selection: $session.protectionMode, disabled: session.active || session.checkingNetwork)
-        if !introSeen { intro }
         if check != nil, check?.problem == nil { result(stage, now) } else { preparation }
         ReminderList(items: Reminder.beforeStart(claude: session.claude, running: false, installed: true, current: true, mode: session.protectionMode, around: surroundings.now)
             .filter { $0.id != "missing" && $0.id != "untrusted" }, act: act)
@@ -189,22 +187,6 @@ struct HomeView: View {
         if session.lineCheck != nil {
             Text("检测网站 \(ThirdPartyCheck.name) 是第三方，不代表 Anthropic，也不保证账号安全。它会看到这个 IP，也会从这条线路连 Claude。Guard 不读取网页内容。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-        }
-    }
-
-    private var intro: some View {
-        Panel {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "hand.wave").font(.system(size: 18)).foregroundStyle(Color.guardAccent).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("只保护从这里启动的 **Claude Desktop**，不管网页版和终端里的 claude。")
-                    Text("只放行你认可过的 IP。断线或 IP 变了，Claude 立刻断网，不会偷偷换线。")
-                    Text("不启动时什么都不做，Claude 和平时一样。")
-                }
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button("知道了") { introSeen = true }
-            }
         }
     }
 

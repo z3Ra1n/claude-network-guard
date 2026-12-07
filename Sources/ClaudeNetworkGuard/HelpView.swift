@@ -6,21 +6,18 @@ struct HelpView: View {
         PageHeading(title: "说明", subtitle: "它管什么、不管什么、遇到事情怎么办。")
         Panel(title: "管什么，不管什么") {
             VStack(alignment: .leading, spacing: 9) {
-                row(true, "从 Guard 启动的 Claude Desktop，包括聊天、Code、内置浏览器、终端面板，以及它们运行的命令")
-                row(false, "claude.ai 网页版、手机上的 Claude")
-                row(false, "浏览器里的 Claude 插件（Claude in Chrome）")
-                row(false, "从程序坞直接打开的 Claude Desktop")
-                row(false, "你自己在终端或编辑器里运行的 claude")
-                row(false, "Claude 打开的其他软件，例如 Safari、Xcode、模拟器：它们用自己的网络")
+                GuideRow(yes: true, text: Guide.covered)
+                ForEach(Guide.notCovered, id: \.self) { GuideRow(yes: false, text: $0) }
             }
         }
         Panel(title: "启动前先关掉") {
             VStack(alignment: .leading, spacing: 7) {
-                bullet("Claude Desktop：用 ⌘Q 完全退出。")
-                bullet("浏览器里打开的 claude.ai，和 Claude 插件：不关会被拦，并一直提醒。")
-                bullet("终端或编辑器里的 claude。")
-                bullet("系统代理（Clash 等软件里的“系统代理”开关）。整机 VPN 不用关。")
-                bullet("带“DNS 代理”的公司或学校安全软件。在「系统设置 › 网络 › 过滤条件与代理」里看。")
+                ForEach(Guide.beforeStart, id: \.self) { GuideBullet(text: $0) }
+            }
+        }
+        Panel(title: "另外") {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Guide.notes, id: \.self) { GuideBullet(text: $0) }
             }
         }
         Panel(title: "终端里的 claude") {
@@ -42,29 +39,14 @@ struct HelpView: View {
         }
         Panel(title: "防不住的") {
             VStack(alignment: .leading, spacing: 7) {
-                bullet("线没断、对方悄悄换了 IP：约几秒到十几秒后才发现并断网。")
-                bullet("写在截图、网页、文件里的 IP：Claude 读到就知道了。")
-                bullet("苹果系统自己的请求，例如推送、检查证书。")
-                bullet("在 Anthropic 服务器上执行的操作，例如联网搜索：本来就不经过这台 Mac。")
-                bullet("它不能让账号“更安全”，也不保证 Anthropic 怎么看待某个 IP。")
+                GuideBullet(text: "线没断、对方悄悄换了 IP：约几秒到十几秒后才发现并断网。")
+                GuideBullet(text: "写在截图、网页、文件里的 IP：Claude 读到就知道了。")
+                GuideBullet(text: "苹果系统自己的请求，例如推送、检查证书。")
+                GuideBullet(text: "在 Anthropic 服务器上执行的操作，例如联网搜索：本来就不经过这台 Mac。")
+                GuideBullet(text: "它不能让账号“更安全”，也不保证 Anthropic 怎么看待某个 IP。")
             }
         }
         Text("非官方软件，与 Anthropic 无关。Claude 的名字和形象属于 Anthropic。").font(.caption).foregroundStyle(.secondary)
-    }
-
-    private func row(_ yes: Bool, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: yes ? "checkmark.circle.fill" : "minus.circle").foregroundStyle(yes ? Color.guardGreen : .secondary).frame(width: 18)
-                .accessibilityLabel(yes ? "管" : "不管")
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Circle().fill(Color.secondary).frame(width: 4, height: 4).padding(.horizontal, 7).accessibilityHidden(true)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     private func item(_ title: String, _ text: String) -> some View {
