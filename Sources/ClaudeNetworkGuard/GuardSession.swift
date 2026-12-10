@@ -68,7 +68,7 @@ final class GuardSession: ObservableObject {
     @Published private(set) var claude = ClaudeApp.Status.searching
     private var findingClaude = false
     var target: TargetProfile? { claude.profile }
-    /// Claude 在保护外被打开（例如自动更新后重启）并被关掉的时间。
+    /// Claude 在保护外被打开（例如从程序坞点开）并被关掉的时间。
     @Published var closedOutsideAt: Date?
     private var lock: AppSessionLock?
     let isolation = IsolationModel()
@@ -548,7 +548,10 @@ final class GuardSession: ObservableObject {
 
         var silent = 0
         while monitoredRun == run && !stopping && !lineCut {
-            if monitoredApp?.isTerminated == true {
+            if let app = monitoredApp, app.isTerminated {
+                // 在保护里重新打开了：从头开始监测新的那个。
+                if await reopenIfRestarting(run, after: app) { return }
+                guard monitoredRun == run, !stopping else { return }
                 await finishNativeWithProcessCheck("Claude 已退出", "本次网络监测已结束。")
                 return
             }
@@ -797,7 +800,9 @@ final class GuardSession: ObservableObject {
         while monitoredRun == run, !stopping, let context = pinContext {
             await watchNative(run, baseline: context.baseline, evidence: context.evidence, requiredRegion: requiredRegion)
             while monitoredRun == run, !stopping, lineCut {
-                if monitoredApp?.isTerminated == true {
+                if let app = monitoredApp, app.isTerminated {
+                    if await reopenIfRestarting(run, after: app) { break }
+                    guard monitoredRun == run, !stopping else { return }
                     await finishNativeWithProcessCheck("Claude 已退出", "本次会话已结束。")
                     return
                 }
@@ -920,7 +925,7 @@ final class GuardSession: ObservableObject {
         finishNative(result.sessionTitle ?? title, notes)
     }
 
-    private func finishNative(_ title: String, _ detail: String) {
+    func finishNative(_ title: String, _ detail: String) {
         watchdog?.close()
         watchdog = nil
         lock = nil
@@ -957,6 +962,7 @@ final class GuardSession: ObservableObject {
         active = false
         stopping = false
         setState(title, detail, includeDetailInLog: true)
+        if ClaudeApp.running.isEmpty, ClaudeUpdate.reopening { Task { await closeLateReopening() } }
     }
 
     func stop() {
@@ -1008,7 +1014,14 @@ final class GuardSession: ObservableObject {
     func adopt(_ app: NSRunningApplication, run: UUID) {
         // 保护由守护进程和内核执行，界面退出不影响它，因此 USB 会话不使用心跳守护。
         monitoredApp = app
-        Task { await refreshConnections(run) }
+        // VPN 和热点会话的监测循环自己会看连接。
+        if usbSession { Task { await refreshConnections(run) } }
+    }
+
+    /// Claude 退出去重启了，等着在保护里重新打开。
+    func awaitReopen(_ title: String, _ detail: String) {
+        monitoredApp = nil
+        setState(title, detail)
     }
 
     /// Guard 界面重开过，后台还留着上一场会话（Claude 仍被锁住）：界面接不回它，只能如实显示并让用户结束。

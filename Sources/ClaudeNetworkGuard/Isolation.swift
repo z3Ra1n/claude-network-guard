@@ -184,7 +184,11 @@ final class IsolationModel: ObservableObject {
         process.executableURL = URL(fileURLWithPath: GuardContract.runner)
         process.arguments = arguments + extra
         var environment = ProcessInfo.processInfo.environment
-        if target.canConfine { environment["GUARD_CONFINE"] = target.usesChromium ? target.path + "/Contents/Frameworks" : "" }
+        if target.canConfine {
+            environment["GUARD_CONFINE"] = target.usesChromium ? target.path + "/Contents/Frameworks" : ""
+            // 只有 Claude 需要装更新；看检测网站的浏览器、自检程序都不给。
+            if target.identity.bundleID == ClaudeApp.bundleID { environment["GUARD_UPDATE"] = "1" }
+        }
         if let port {
             environment["GUARD_PROXY"] = String(port)
             if target.canConfine, locked { environment["GUARD_LOCK"] = "1" }

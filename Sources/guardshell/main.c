@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
     const char *target = !strcmp(name, "bash") ? "/bin/bash" : "/bin/zsh";
     struct group *group = getgrnam(GUARD_GROUP);
     if (group && getegid() == group->gr_gid && sandbox_check(getpid(), NULL, 0) == 0 &&
-        guard_confine("", getenv("GUARD_SHELL_LOCK") != NULL)) {
+        guard_confine("", getenv("GUARD_SHELL_LOCK") != NULL, NULL)) {
         fprintf(stderr, "Claude Network Guard：限制未生效，没有打开终端\n");
         return 78;
     }

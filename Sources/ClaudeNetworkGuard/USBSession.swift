@@ -213,17 +213,13 @@ extension GuardSession {
         var lost = 0
         while usbRun(run), !stopping {
             guard let app = runningApp else { return }
-            closeUnprotectedInstances(except: app.processIdentifier)
             if app.isTerminated {
-                // 应用自动更新时会由系统在隔离组外重新启动自己，这里拦下来。
-                for _ in 0..<12 {
-                    closeUnprotectedInstances(except: app.processIdentifier)
-                    try? await Task.sleep(for: .milliseconds(500))
-                    guard usbRun(run) else { return }
-                }
+                if await reopenIfRestarting(run, after: app) { continue }
+                guard usbRun(run), !stopping else { return }
                 await finishNativeWithProcessCheck("Claude 已退出", "USB 专线会话结束，已恢复普通模式。")
                 return
             }
+            closeUnprotectedInstances(except: app.processIdentifier)
             if let status = isolation.status {
                 lost = 0
                 if status.state != .armed, !lineCut, !recovering {

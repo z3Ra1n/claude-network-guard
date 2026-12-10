@@ -59,7 +59,7 @@ struct Reminder: Identifiable, Equatable {
             list.append(.init(id: "uncovered", tone: .warning, title: "有 \(shield.uncovered.count) 个域名拦不到", detail: "它们和别的网站共用地址。Claude 自己不受影响，只是保护外的软件能连到它们。"))
         }
         if let closedOutsideAt, now.timeIntervalSince(closedOutsideAt) < 1800 {
-            list.append(.init(id: "relaunch", tone: .warning, title: "Claude 在保护外打开过，已关掉", detail: "多半是自动更新后自己重开的，也可能是你从程序坞点开了。请只从这里启动。"))
+            list.append(.init(id: "relaunch", tone: .warning, title: "Claude 在保护外打开过，已关掉", detail: "多半是从程序坞或「应用程序」里点开的。请只从这里启动。"))
         }
         if around.dnsProxy {
             list.append(.init(id: "dns", tone: .warning, title: "有软件接管了域名查询（DNS）", detail: "少量域名查询可能不走所选线路。", action: .help))

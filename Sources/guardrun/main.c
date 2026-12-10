@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <grp.h>
+#include <limits.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,7 +76,9 @@ int main(int argc, char **argv) {
     const char *frameworks = getenv("GUARD_CONFINE");  // 存在即启用；值为豁免的 Frameworks 目录，可为空
     if (frameworks) {
         int locked = getenv("GUARD_LOCK") != NULL;
-        if (guard_confine(frameworks, locked)) return 78;  // 不能限制就不启动
+        char updater[PATH_MAX];  // 启动的是 Claude 时，让它的主程序能装更新
+        int updates = getenv("GUARD_UPDATE") && realpath(argv[1], updater);
+        if (guard_confine(frameworks, locked, updates ? updater : NULL)) return 78;  // 不能限制就不启动
         // 豁免的 Helper 里有的会再开终端（Claude 的终端面板），它的子进程继承不到限制。
         // 让它们经 guardshell 启动，由 guardshell 补上同样的限制。
         const char *shell = getenv("SHELL");
@@ -87,6 +90,7 @@ int main(int argc, char **argv) {
         unsetenv("GUARD_CONFINE");
         unsetenv("GUARD_LOCK");
     }
+    unsetenv("GUARD_UPDATE");
 
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
