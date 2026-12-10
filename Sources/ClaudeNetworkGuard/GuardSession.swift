@@ -768,7 +768,7 @@ final class GuardSession: ObservableObject {
         guard wanted() else { throw PinFailure(reason: "会话已经结束或换掉，没有改动保护。") }
         let group = approvedGroup(protectionMode) ?? [address]
         let armed = try await IsolationModel.command(.init(.arm, mode: .pin, interface: interface, domains: selection.serviceHosts,
-                                                   confined: selection.canConfine, expectedExit: address, expectedExits: group, allowed: allowed.map(\.text), hold: true))
+                                                   confined: selection.canConfine, expectedExit: address, expectedExits: group, allowed: allowed.map(\.text), hold: true, app: selection.identity.executable))
         guard let locked = await LineExit.read(interface: interface)?.address, group.contains(locked) else {
             await blockIfOurs()
             throw PinFailure(reason: "锁线后读到的公网 IP 不在认可的那组里。")

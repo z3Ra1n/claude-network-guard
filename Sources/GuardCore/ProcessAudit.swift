@@ -64,6 +64,40 @@ public enum ProcessAudit {
         all.filter { $0.gid == gid || $0.realGID == gid }
     }
 
+    /// 保护期间不该出现的进程：在保护外运行的 Claude 主程序，以及更新装完后专门去打开 Claude 的那个进程。
+    /// executable 是 Claude 主程序的路径。已在受限组内的一律不算。
+    public static func outside(_ executable: String, gid: gid_t, uid: uid_t, in all: [ProcessEntry],
+                               path: (pid_t) -> String? = { Self.path(of: $0) },
+                               arguments: (pid_t) -> [String] = { Self.arguments(of: $0) }) -> (apps: [ProcessEntry], openers: [ProcessEntry]) {
+        let parts = executable.components(separatedBy: "/Contents/MacOS/")
+        guard parts.count == 2, executable.hasPrefix("/"), !parts[1].isEmpty else { return ([], []) }
+        let mine = all.filter { $0.uid == uid && $0.gid != gid && $0.realGID != gid && !$0.name.isEmpty }
+        let apps = mine.filter { parts[1].hasPrefix($0.name) && path($0.pid) == executable }
+        // 安装程序叫 ShipIt。它自己装更新时不能动，只拦它另起的、带着这个记号去打开 Claude 的那个。
+        let openers = mine.filter { entry in
+            guard entry.name == "ShipIt" else { return false }
+            let list = arguments(entry.pid)
+            return list.contains("___launch___") && list.contains { $0 == parts[0] || $0.hasPrefix(parts[0] + "/") }
+        }
+        return (apps, openers)
+    }
+
+    public static func path(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
+    }
+
+    public static func arguments(of pid: pid_t) -> [String] {
+        var query = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+        guard sysctl(&query, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&query, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return [] }
+        // 开头 4 字节是参数个数，接着是程序路径，再往后才是各个参数。
+        let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+        let texts = bytes[4..<size].split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        return Array(texts.dropFirst().prefix(max(0, count)))
+    }
+
     /// 由受保护应用负责、却不在受限组内的进程（系统按需启动的 XPC、WebKit 网络进程、虚拟机等）。
     public static func outsiders(of members: [ProcessEntry], gid: gid_t, uid: uid_t, in all: [ProcessEntry],
                                  responsible: (pid_t) -> pid_t? = { Self.responsible(for: $0) }) -> [ProcessEntry] {

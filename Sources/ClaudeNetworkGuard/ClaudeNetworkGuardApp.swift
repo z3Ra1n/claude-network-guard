@@ -35,8 +35,10 @@ struct ClaudeNetworkGuardApp: App {
         session.refreshClaude()
         surroundings.monitor()
         session.isolation.onEvent = { [weak session] event in
-            guard ["escape", "udp", "dns", "repair", "killed", "shield", "exit"].contains(event.kind) else { return }
+            guard ["escape", "udp", "dns", "repair", "killed", "shield", "exit", "outside", "update"].contains(event.kind) else { return }
             session?.recordEntry(event.detail)
+            if event.kind == "update" { return }
+            if event.kind == "outside" { session?.closedOutsideAt = event.date }
             if event.kind != "udp" { GuardNotifications.shared.report(title: "隔离保护", detail: event.detail) }
         }
         model.start()

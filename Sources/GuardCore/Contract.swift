@@ -5,7 +5,7 @@ import Foundation
 public enum GuardContract {
     public static let version = "0.9.3"
     /// 每次改动组件行为都要换。界面和安装脚本按它判断前后台是不是同一份构建，不只看版本号。
-    public static let build = "0.9.3-3"
+    public static let build = "0.9.3-4"
     public static let group = "appnetguard"
     public static let directory = "/Library/PrivilegedHelperTools/AppNetworkGuard"
     public static let runner = directory + "/guardrun"
@@ -44,8 +44,11 @@ public struct ControlRequest: Codable, Sendable {
     public var relayPort: UInt16?
     /// resume 时带上 arm 回复里的 holdID，证明是同一次恢复。
     public var holdID: String?
+    /// Claude 主程序的路径。会话期间在保护外打开的 Claude，后台会关掉。
+    public var app: String?
 
-    public init(_ command: Command, mode: IsolationMode? = nil, interface: String? = nil, domains: [String]? = nil, strictDNS: Bool? = nil, confined: Bool? = nil, expectedExit: String? = nil, expectedExits: [String]? = nil, allowed: [String]? = nil, hold: Bool? = nil, relayPort: UInt16? = nil, holdID: String? = nil) {
+    public init(_ command: Command, mode: IsolationMode? = nil, interface: String? = nil, domains: [String]? = nil, strictDNS: Bool? = nil, confined: Bool? = nil, expectedExit: String? = nil, expectedExits: [String]? = nil, allowed: [String]? = nil, hold: Bool? = nil, relayPort: UInt16? = nil, holdID: String? = nil, app: String? = nil) {
+        self.app = app
         self.holdID = holdID
         self.hold = hold
         self.relayPort = relayPort

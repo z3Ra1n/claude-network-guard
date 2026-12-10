@@ -100,7 +100,8 @@ extension GuardSession {
         guard wanted() else { throw USBFailure(title: "已取消", detail: "会话已经结束或换掉，没有改动保护。") }
         let status = try await IsolationModel.command(.init(.arm, mode: .usb, interface: line.interface,
                                                             domains: selection.serviceHosts, strictDNS: isolation.strictDNS && !isolation.lockdown, confined: selection.canConfine, expectedExit: usb.address, expectedExits: requireApproval ? approvedGroup(.usb) : (lineCheck?.mode == .usb ? lineCheck?.group : nil), allowed: requireApproval ? allowed.map(\.text) : [], hold: true,
-                                                            relayPort: lineCut || recovering ? usbRelayPort : nil))
+                                                            relayPort: lineCut || recovering ? usbRelayPort : nil,
+                                                            app: requireApproval ? selection.identity.executable : nil))
         guard let port = status.relayPort else {
             await blockIfOurs()
             throw USBFailure(title: "USB 转发器未就绪", detail: "请重试。")

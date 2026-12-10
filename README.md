@@ -168,7 +168,7 @@ IP 检测只是对当前网络出口的观察，不是身份或地区合规证�
 <details>
 <summary>Claude 要更新怎么办？</summary>
 
-在保护里直接更新，不用切线路。Claude 会退出装新版，再由 Guard 在保护里重新打开。安装程序会先在保护外打开它一瞬间，Guard 随即关掉。
+在保护里直接更新，不用切线路。Claude 会退出装新版，再由 Guard 核对出口 IP、在保护里重新打开。
 </details>
 
 <details>

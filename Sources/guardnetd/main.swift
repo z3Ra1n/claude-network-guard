@@ -170,6 +170,8 @@ final class Daemon {
             return expectedExit.map { [$0] }
         }
         var allowed: [String]? = nil
+        /// Claude 主程序的路径；看检测网站的会话没有。
+        var app: String? = nil
     }
 
     private let queue = DispatchQueue(label: "guard.netd")
@@ -404,6 +406,7 @@ final class Daemon {
         guard domains.count <= 32, domains.allSatisfy(GuardNames.domain) else { throw Refusal("invalid_domain") }
         let allowed = request.allowed ?? []
         guard allowed.count <= AllowedHost.limit, allowed.allSatisfy({ AllowedHost($0) != nil }) else { throw Refusal("invalid_allowed") }
+        guard request.app.map({ $0.hasPrefix("/") && $0.utf8.count <= 1024 }) != false else { throw Refusal("invalid_request") }
         guard run("/sbin/pfctl", ["-sr"]).output.contains("anchor \"com.apple/*\"") else { throw Refusal("pf_anchor_missing") }
         guard let link = LinkState.read(interface) else { throw Refusal("line_missing") }
         // 已有成员时只允许在同一模式下恢复，避免把运行中的应用悄悄换线。
@@ -452,6 +455,7 @@ final class Daemon {
         }
         next.shield = domains
         next.allowed = allowed
+        next.app = request.app
         permitted = nil
         // 同一批域名重新检查时保留已解析到的地址；换了目标则重新收集。
         if session?.shield != domains { shieldNetworks = [] }
@@ -933,8 +937,19 @@ final class Daemon {
         }
     }
 
+    /// 会话期间 Claude 只能在保护里运行，界面闪退了也一样。
+    /// 更新装完时安装程序会去打开 Claude，它打开的不在保护里：在它打开之前拦下，漏了就关掉那个 Claude。
+    private func closeOutside(_ all: [ProcessEntry]) {
+        guard let app = session?.app else { return }
+        let (apps, openers) = ProcessAudit.outside(app, gid: gid, uid: owner, in: all)
+        kill(openers + apps, signal: SIGKILL)
+        if !openers.isEmpty { record("update", "Claude 的安装程序想在保护外打开 Claude，已在打开之前拦下") }
+        if !apps.isEmpty { record("outside", "Claude 在保护外被打开，已关掉。请只从 Guard 启动") }
+    }
+
     private func audit() {
         let all = ProcessAudit.processes()
+        closeOutside(all)
         let members = ProcessAudit.members(of: gid, in: all)
         status.members = members.map { .init(pid: $0.pid, name: $0.name) }
         guard !members.isEmpty else {
