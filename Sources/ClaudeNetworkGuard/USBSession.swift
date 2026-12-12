@@ -250,7 +250,7 @@ extension GuardSession {
         for other in NSRunningApplication.runningApplications(withBundleIdentifier: id) where other.processIdentifier != pid && !other.isTerminated {
             other.forceTerminate()
             closedOutsideAt = Date()
-            recordEntry("关闭了保护范围外启动的另一个 Claude 实例（PID \(other.processIdentifier)）。")
+            recordEntry("关掉了保护外打开的 Claude", detail: "PID \(other.processIdentifier)", kind: .blocked)
             GuardNotifications.shared.report(title: "已关闭未受保护的实例", detail: "Claude 在保护范围外重新启动，已将其关闭。请从 Guard 重新启动。")
         }
     }

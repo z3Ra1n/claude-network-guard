@@ -58,7 +58,7 @@ struct Dashboard: View {
         case .home: HomeView(model: model, session: session, isolation: isolation, surroundings: surroundings, hideAddresses: $hideAddresses) { page.value = $0 }
         case .details: DetailsView(session: session, isolation: isolation, hideAddresses: $hideAddresses)
         case .activity:
-            PageHeading(title: "记录", subtitle: "线路变化、检查结果、启动和停止。不记录公网 IP。")
+            PageHeading(title: "记录", subtitle: "启动、停止、检查和异常。不记录公网 IP。")
             ActivityPanel(network: model.events, sessions: session.entries)
         case .settings: SettingsView(session: session, isolation: isolation, hideAddresses: $hideAddresses)
         case .help: HelpView()

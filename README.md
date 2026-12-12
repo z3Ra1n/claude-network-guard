@@ -120,12 +120,12 @@ cd ~/ClaudeNetworkGuard
 | --- | --- |
 | 桌面聊天、内置浏览器、Code、内置终端及继承隔离身份的命令 | 主要保护对象 |
 | 本地 MCP、子代理、Cowork | 取决于实际执行位置及进程身份；云端任务由服务方执行，本地虚拟机及所有 MCP 实现未全面验证 |
-| Chrome、ego（Egolet）、Safari 等外部浏览器；Claude in Chrome 等扩展 | **不属于受控 Claude 会话** |
+| Chrome、ego lite、Safari 等外部浏览器；Claude in Chrome 等扩展 | **不属于受控 Claude 会话** |
 | 手机 Claude App、网页登录、Dock/Spotlight 独立启动、独立 Terminal / VS Code CLI | **不属于保护范围** |
 | Computer Use 或 AppleScript 打开的其他 App、系统服务、模拟器 | 不保证继承隔离；仍可能使用原网络 |
 
 > [!WARNING]
-> **保护期间不要在 Chrome、ego（Egolet）或其他外部浏览器、插件、手机 App 中登录或使用 Claude，也不要把临时检测浏览器当作登录窗口。** 第三方 OAuth、SSO、重新认证、账号登录记录等流程可能离开受控进程，Guard 不保证它们的网络出口。若 Claude 要求重新登录，请停止保护并在符合服务条款的正常环境中完成认证。建议关闭 Claude 开机自启，并退出外部 Claude 标签页和扩展。
+> **保护期间不要在 Chrome、ego lite 或其他外部浏览器、插件、手机 App 中登录或使用 Claude，也不要把临时检测浏览器当作登录窗口。** 第三方 OAuth、SSO、重新认证、账号登录记录等流程可能离开受控进程，Guard 不保证它们的网络出口。若 Claude 要求重新登录，请停止保护并在符合服务条款的正常环境中完成认证。建议关闭 Claude 开机自启，并退出外部 Claude 标签页和扩展。
 >
 > 没开保护时，浏览器里的 Claude、Claude 浏览器插件和手机 App 照常走你当前的网络，Guard 不管。想让 Claude 只看到你认可过的 IP，请退出浏览器里的 Claude 登录，并停用 Claude 浏览器插件。
 

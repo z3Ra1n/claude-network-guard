@@ -8,11 +8,17 @@ final class GuardSession: ObservableObject {
         let id: UUID
         let date: Date
         let message: String
+        /// 细节，记录页上用小字显示一行。旧版本的记录没有。
+        var detail: String?
+        /// 旧版本的记录没有，显示时按文字判断。
+        var kind: RecordKind?
 
-        init(message: String, date: Date = Date(), id: UUID = UUID()) {
+        init(message: String, detail: String? = nil, kind: RecordKind? = nil, date: Date = Date(), id: UUID = UUID()) {
             self.id = id
             self.date = date
             self.message = message
+            self.detail = detail
+            self.kind = kind
         }
     }
 
@@ -179,7 +185,9 @@ final class GuardSession: ObservableObject {
                 _ = publish(report)
                 lineCheck = check
             }
-            recordEntry("检查\(mode.rawValue) · " + (lineCheck?.problem ?? "通过"))
+            let problem = lineCheck?.problem
+            recordEntry(problem == nil ? "线路检查通过" : "线路检查没通过", detail: mode.rawValue + (problem.map { " · " + $0 } ?? ""),
+                        kind: problem == nil ? .ok : .problem)
             checkingNetwork = false
         }
     }
@@ -214,7 +222,7 @@ final class GuardSession: ObservableObject {
         let same = sample.sameLine(asn: line.asn, country: line.country)
         pendingExit = PendingExit(mode: mode, addresses: fresh.map(\.address), carrier: sample.carrier ?? fresh.first?.asn,
                                   country: sample.country ?? fresh.first?.country, sameLine: same)
-        recordEntry("看到 \(fresh.count) 个没认可过的出口 IP" + (same ? "（同运营商、同地区，等你决定）" : "（运营商或地区不同，不能放行）"))
+        recordEntry("出现 \(fresh.count) 个没认可过的出口 IP", detail: same ? "同运营商、同地区，等你决定" : "运营商或地区不同，不能放行", kind: .warning)
         return same
             ? "出现了 \(fresh.count) 个没认可过的出口 IP，和你认可的那组是同一运营商、同一地区。要不要放行由你决定，放行后再试一次。"
             : "出现了不属于同一运营商或同一地区的出口 IP，不能放行。请停止保护，重新检查线路。"
@@ -228,7 +236,7 @@ final class GuardSession: ObservableObject {
         approved[index] = line
         ApprovedLine.save(approved)
         pendingExit = nil
-        recordEntry("已放行 \(pending.addresses.count) 个新出口 IP（\(pending.mode.rawValue)）")
+        recordEntry("放行了 \(pending.addresses.count) 个新出口 IP", detail: pending.mode.rawValue, kind: .ok)
     }
 
     func dismissPendingExit() { pendingExit = nil }
@@ -248,14 +256,14 @@ final class GuardSession: ObservableObject {
             addresses: check.group, asn: check.asn, carrier: check.carrier, country: check.country)]
         ApprovedLine.save(approved)
         pendingExit = nil
-        recordEntry("已认可\(protectionMode.rawValue)的 \(check.group.count) 个出口 IP")
+        recordEntry("认可了 \(check.group.count) 个出口 IP", detail: protectionMode.rawValue, kind: .ok)
     }
 
     func revokeLine() {
         guard !active || siteTesting else { return }
         approved.removeAll { $0.mode == protectionMode.rawValue }
         ApprovedLine.save(approved)
-        recordEntry("已取消认可\(protectionMode.rawValue)的 IP")
+        recordEntry("取消了认可的出口 IP", detail: protectionMode.rawValue, kind: .info)
     }
 
     func setSiteTesting(_ value: Bool) { siteTesting = value }
@@ -297,7 +305,7 @@ final class GuardSession: ObservableObject {
             else {
                 let result = await ServiceProbe.run(interface: line.interface, expected: address, group: check.group)
                 probe = result
-                recordEntry("试连 Claude · \(check.mode.rawValue) · " + result.text)
+                recordEntry("试连 Claude", detail: check.mode.rawValue + " · " + result.text, kind: result.verdict == .usable ? .ok : .warning)
             }
             probing = false
         }
@@ -345,7 +353,7 @@ final class GuardSession: ObservableObject {
     private func noteThirdParty(_ note: String, line: String, verb: String) {
         thirdPartyNote = note
         thirdPartyUsed = "\(verb)于 \(Date().formatted(date: .omitted, time: .standard)) · 线路 \(line)"
-        recordEntry("\(verb)第三方检测 \(ThirdPartyCheck.name) · 线路 \(line)")
+        recordEntry("\(verb)第三方检测 \(ThirdPartyCheck.name)", detail: "线路 \(line)", kind: .info)
     }
 
     @discardableResult
@@ -611,7 +619,7 @@ final class GuardSession: ObservableObject {
         lastNetworkEvent = event.rawValue
         if now.timeIntervalSince(lastRecordedEvent[event] ?? .distantPast) >= 3 {
             lastRecordedEvent[event] = now
-            recordEntry(event.rawValue)
+            recordEntry(event.rawValue, kind: .network)
         }
     }
 
@@ -707,7 +715,7 @@ final class GuardSession: ObservableObject {
     private func updateWarning(_ warning: String?) {
         guard monitoringWarning != warning else { return }
         monitoringWarning = warning
-        recordEntry(warning ?? "网络复查恢复正常。")
+        recordEntry(warning ?? "网络复查恢复正常", kind: warning == nil ? .ok : .warning)
     }
 
     private func refreshConnections(_ run: UUID) async {
@@ -983,7 +991,7 @@ final class GuardSession: ObservableObject {
     func setState(_ title: String, _ detail: String, includeDetailInLog: Bool = false) {
         self.title = title
         self.detail = detail
-        recordEntry(includeDetailInLog ? title + " · " + detail : title)
+        recordEntry(title, detail: includeDetailInLog ? detail : nil)
     }
 
     // MARK: USB 会话状态
@@ -1050,8 +1058,8 @@ final class GuardSession: ObservableObject {
     func endRecovery(locked: Bool) { recovering = false; lineCut = locked }
     func finishUSB(_ title: String, _ detail: String) { finishNative(title, detail) }
 
-    func recordEntry(_ message: String) {
-        entries.insert(Entry(message: message), at: 0)
+    func recordEntry(_ message: String, detail: String? = nil, kind: RecordKind? = nil) {
+        entries.insert(Entry(message: message, detail: detail, kind: kind ?? RecordKind.classify(message)), at: 0)
         if entries.count > 120 { entries.removeLast(entries.count - 120) }
         persistEntries()
     }

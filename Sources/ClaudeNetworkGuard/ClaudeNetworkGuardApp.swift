@@ -36,7 +36,8 @@ struct ClaudeNetworkGuardApp: App {
         surroundings.monitor()
         session.isolation.onEvent = { [weak session] event in
             guard ["escape", "udp", "dns", "repair", "killed", "shield", "exit", "outside", "update"].contains(event.kind) else { return }
-            session?.recordEntry(event.detail)
+            let record = RecordKind.daemon(event.kind, detail: event.detail)
+            session?.recordEntry(record.title, detail: event.detail, kind: record.kind)
             if event.kind == "update" { return }
             if event.kind == "outside" { session?.closedOutsideAt = event.date }
             if event.kind != "udp" { GuardNotifications.shared.report(title: "隔离保护", detail: event.detail) }

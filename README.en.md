@@ -119,12 +119,12 @@ The script builds the app locally and installs a privileged background component
 | --- | --- |
 | Desktop chat, built-in browser, Code, built-in terminal and commands inheriting the restricted identity | Primary target |
 | Local MCP, subagents and Cowork | Depends on process identity and execution location; not all MCP implementations or local VM workloads have been verified |
-| Chrome, ego (Egolet), Safari, other external browsers and Claude browser extensions | **Outside the controlled session** |
+| Chrome, ego lite, Safari, other external browsers and Claude browser extensions | **Outside the controlled session** |
 | Mobile Claude, web login, independently launched desktop app, standalone Terminal / VS Code CLI | **Outside protection** |
 | Apps opened by Computer Use or AppleScript, system services, simulators | May retain their own network; inheritance is not guaranteed |
 
 > [!WARNING]
-> **Do not sign in to or use Claude in Chrome, ego (Egolet), other external browsers, browser extensions or the mobile app during a controlled session. Do not sign in through the temporary test browser.** OAuth, SSO, reauthentication and account history can leave the controlled process boundary. If sign-in is required, stop protection and use a normal environment permitted by the service terms. Disable Claude auto-launch and close other Claude tabs and extensions.
+> **Do not sign in to or use Claude in Chrome, ego lite, other external browsers, browser extensions or the mobile app during a controlled session. Do not sign in through the temporary test browser.** OAuth, SSO, reauthentication and account history can leave the controlled process boundary. If sign-in is required, stop protection and use a normal environment permitted by the service terms. Disable Claude auto-launch and close other Claude tabs and extensions.
 >
 > When protection is off, Claude in browsers, the Claude browser extension and the mobile app use your current network as usual; Guard does not manage them. To keep Claude on approved IPs only, sign out of Claude in browsers and disable the Claude browser extension.
 

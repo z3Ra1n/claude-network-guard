@@ -16,13 +16,13 @@
 | 本机虚拟机里的 Cowork | 未验证 | 推断在隔离组内，没有验证 |
 | 从程序坞、Spotlight 打开的 Claude Desktop | ❌ | 数据线保护中会被 Guard 关掉；VPN、热点模式没有这项检查，保护期间不要这样打开 |
 | claude.ai 网页、手机 App | ❌ | |
-| Chrome、ego（Egolet）、Safari 等外部浏览器及 Claude 插件 | ❌ | 走浏览器自己的网络；服务地址拦截仅为尽力防护，不保证覆盖所有连接 |
+| Chrome、ego lite、Safari 等外部浏览器及 Claude 插件 | ❌ | 走浏览器自己的网络；服务地址拦截仅为尽力防护，不保证覆盖所有连接 |
 | Claude 通过 `open`、AppleScript、computer use 打开或操作的软件 | ❌ | 它们由系统启动，用自己的网络 |
 | iOS 模拟器 | ❌ | 同上 |
 
 ### 外部登录与账号
 
-保护期间不要在 Chrome、ego（Egolet）、Safari、其他浏览器、浏览器插件或手机 App 中登录或使用 Claude。OAuth、SSO、重新登录等可能跳转到保护外的进程；临时 IP 检测浏览器只用于检测，不用于登录。需要重新认证时请停止会话，在符合服务地区和条款要求的正常环境完成登录。关闭 Claude 开机自启，并退出其他 Claude 标签页及扩展。服务地址拦截只是尽力防护，不保证覆盖所有浏览器和插件。
+保护期间不要在 Chrome、ego lite、Safari、其他浏览器、浏览器插件或手机 App 中登录或使用 Claude。OAuth、SSO、重新登录等可能跳转到保护外的进程；临时 IP 检测浏览器只用于检测，不用于登录。需要重新认证时请停止会话，在符合服务地区和条款要求的正常环境完成登录。关闭 Claude 开机自启，并退出其他 Claude 标签页及扩展。服务地址拦截只是尽力防护，不保证覆盖所有浏览器和插件。
 
 没开保护时，浏览器里的 Claude、Claude 浏览器插件和手机 App 照常走你当前的网络，Guard 不管。想让 Claude 只看到你认可过的 IP，请退出浏览器里的 Claude 登录，并停用 Claude 浏览器插件。
 
