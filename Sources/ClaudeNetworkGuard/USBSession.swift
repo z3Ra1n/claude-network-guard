@@ -58,9 +58,9 @@ extension GuardSession {
         // 只插 USB、不连别的网时没有可以泄漏的线路，跳过对照；之后再连上 Wi‑Fi，规则照样只放 Claude 走 USB。
         let route = NetworkCheck.route(to: "1.1.1.1")
         let path = route?.interface == line.interface ? nil : route?.interface
-        // Wi‑Fi 连着 iPhone 热点时，两块网卡在同一网段、同一网关，Mac 的路由会乱，读出口和自检都会失败。
-        if path != nil, let gateway = route?.gateway, gateway == line.gateway {
-            throw USBFailure(title: "Wi‑Fi 和 USB 是同一台手机", detail: "Wi‑Fi 连的是 iPhone 热点，和数据线在同一网段。请关掉 Wi‑Fi 只用 USB，或连别的 Wi‑Fi，或改用热点模式。")
+        // 检查之后才连上的同一台手机的热点，启动时再拦一次。
+        if LineCheck.samePhone(route: route, interface: line.interface, gateway: line.gateway) {
+            throw USBFailure(title: "Wi‑Fi 和 USB 是同一台手机", detail: LineCheck.samePhoneDetail)
         }
         guard let allowed = isolation.allowed else { throw USBFailure(title: "允许的内网地址写得不对", detail: "请在「设置」里改成 10.1.2.3:22 这样的格式，或清空。") }
         setState("正在检查两条线路", "分别测量 USB 与 Mac 原线路的公网出口。")

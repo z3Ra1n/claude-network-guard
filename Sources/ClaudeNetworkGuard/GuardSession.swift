@@ -165,7 +165,7 @@ final class GuardSession: ObservableObject {
             let mode = protectionMode
             if mode == .usb {
                 await isolation.refresh()
-                lineCheck = await LineCheck.usb(lines: isolation.lines.map(\.interface), region: selectedRegion)
+                lineCheck = await LineCheck.usb(lines: isolation.lines, region: selectedRegion)
             } else {
                 var report = await network.report(using: diagnostics, enrich: true, requiredRegion: selectedRegion)
                 var check = LineCheck(mode: mode, date: report.date, address: report.exits[.v4]?.address, country: report.exits[.v4]?.country,

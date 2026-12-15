@@ -1,5 +1,6 @@
 import BoundTransport
 import Foundation
+import GuardCore
 
 /// 启动前对所选线路的一次检查。通过后由用户去网站核对，再决定认可不认可这个 IP。
 struct LineCheck: Equatable, Sendable {
@@ -25,14 +26,31 @@ struct LineCheck: Equatable, Sendable {
         self.mode == mode && problem == nil && address != nil && now.timeIntervalSince(date) < Self.lifetime
     }
 
+    static let samePhoneDetail = "Wi‑Fi 连的是这台 iPhone 的热点，和数据线在同一网段。请关掉 Wi‑Fi 只用 USB，或连别的 Wi‑Fi，或改用热点模式。"
+
+    /// Wi‑Fi 连着同一台 iPhone 的热点：默认线路不走 USB 网卡，网关却和 USB 一样。两块网卡同一网段，Mac 的路由会乱，USB 专线起不来。
+    static func samePhone(route: Route?, interface: String, gateway: String) -> Bool {
+        guard let route, route.interface != interface, let other = route.gateway else { return false }
+        return other == gateway
+    }
+
     /// 只经 USB 网卡读取，不碰 Mac 的默认线路。
-    static func usb(lines: [String], region: String?) async -> Self {
+    static func usb(lines: [USBLine], region: String?, route: Route? = NetworkCheck.route(to: "1.1.1.1")) async -> Self {
+        await usb(links: lines.map { (interface: $0.interface, gateway: $0.gateway) }, region: region, route: route)
+    }
+
+    static func usb(links: [(interface: String, gateway: String)], region: String?, route: Route?) async -> Self {
         var check = Self(mode: .usb, date: Date())
-        guard lines.count == 1, let interface = lines.first else {
-            check.problem = lines.isEmpty ? "没有识别到 iPhone USB。请插好数据线、解锁手机并打开个人热点。" : "同时识别到多台 iPhone，请只保留一台。"
+        guard links.count == 1, let link = links.first else {
+            check.problem = links.isEmpty ? "没有识别到 iPhone USB。请插好数据线、解锁手机并打开个人热点。" : "同时识别到多台 iPhone，请只保留一台。"
             return check
         }
-        let group = await ExitGroup.sample(interface: interface)
+        // 检查这一步就说清楚，不要先显示通过、点启动才被拒绝。
+        if samePhone(route: route, interface: link.interface, gateway: link.gateway) {
+            check.problem = samePhoneDetail
+            return check
+        }
+        let group = await ExitGroup.sample(interface: link.interface)
         check.apply(group, region: region, missing: "USB 已连接，但没读到公网 IP。请检查手机信号。")
         return check
     }

@@ -262,12 +262,27 @@ struct NativeDiagnostics: Sendable {
         return (asn, name, country)
     }
 
+    /// 本机 DNS 没有回应时改问的公共 DNS。查的只是出口 IP 属于哪个运营商，不经过 Claude。
+    static let fallbackResolvers = ["1.1.1.1", "8.8.8.8"]
+
+    /// 手机线路上的 DNS 偶尔丢包，只问一次常会查不到：本机 DNS 问两次，再依次问公共 DNS，拿到第一个答复为止。
+    static func firstAnswer(_ host: String, query: (String, String?) async -> String?) async -> String? {
+        let servers: [String?] = [nil, nil] + fallbackResolvers.map { Optional($0) }
+        for server in servers {
+            if let answer = await query(host, server) { return answer }
+        }
+        return nil
+    }
+
     private static func txt(_ host: String) async -> String? {
-        guard let result = await command("/usr/bin/dig", ["+time=2", "+tries=1", "+short", "TXT", host]),
-              result.status == 0,
-              let line = result.text.split(whereSeparator: \.isNewline).first,
-              line.hasPrefix("\""), line.hasSuffix("\"") else { return nil }
-        return String(line.dropFirst().dropLast())
+        await firstAnswer(host) { host, server in
+            let arguments = (server.map { ["@" + $0] } ?? []) + ["+time=2", "+tries=1", "+short", "TXT", host]
+            guard let result = await command("/usr/bin/dig", arguments),
+                  result.status == 0,
+                  let line = result.text.split(whereSeparator: \.isNewline).first,
+                  line.hasPrefix("\""), line.hasSuffix("\"") else { return nil }
+            return String(line.dropFirst().dropLast())
+        }
     }
 
     struct CommandResult: Sendable {
