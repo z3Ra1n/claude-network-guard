@@ -31,7 +31,13 @@ struct HomeView: View {
             }
             .animation(.easeOut(duration: 0.2), value: stage)
         }
+        .onChange(of: tunnelOn) { on in if !on { session.vpnGone() } }
     }
+
+    /// Mac 的默认线路是整机 VPN。每 3 秒更新一次，断开后首页自己会变。
+    private var tunnelOn: Bool { NetworkCheck.isTunnel(model.routes?[.v4]?.interface) }
+    /// 锁死模式不走这条默认路径，不受影响。
+    private var vpnBlocksUSB: Bool { session.protectionMode == .usb && tunnelOn && !isolation.lockdown }
 
     /// 启动或恢复时看到了没认可过的出口 IP：由用户判断放不放行。只有同运营商、同地区才给放行按钮。
     @ViewBuilder private func newExit(_ pending: GuardSession.PendingExit) -> some View {
@@ -68,17 +74,20 @@ struct HomeView: View {
         return Stage.of(.init(active: session.active, siteTesting: session.siteTesting, cut: session.lineCut, launched: session.runningApp != nil, mode: session.protectionMode,
                               claude: session.claude, claudeRunning: surroundings.claudeRunning, installed: isolation.installed, current: isolation.current,
                               checking: session.checkingNetwork, checked: checked, seen: checked && session.siteSeen,
-                              approved: checked && session.isApproved(session.protectionMode, check?.address)))
+                              approved: checked && session.isApproved(session.protectionMode, check?.address),
+                              vpn: vpnBlocksUSB && !session.ignoringVPN))
     }
 
     // MARK: 启动前
 
     @ViewBuilder private func idle(_ stage: Stage, _ now: Date) -> some View {
         let check = session.lineCheck.flatMap { $0.mode == session.protectionMode ? $0 : nil }
-        StatusCard(tone: check?.problem != nil && stage == .check ? .failed : .neutral, icon: stage == .launch ? "shield.lefthalf.filled" : "shield",
-                   title: stage.title(check), detail: stage.detail(check, mode: session.protectionMode, claude: session.claude),
+        let issue = session.startIssue.flatMap { stage.shows($0) ? $0 : nil }
+        StatusCard(tone: issue != nil || check?.problem != nil && stage == .check ? .failed : .neutral,
+                   icon: issue != nil ? "exclamationmark.shield" : stage == .launch ? "shield.lefthalf.filled" : "shield",
+                   title: issue?.title ?? stage.title(check), detail: issue?.detail ?? stage.detail(check, mode: session.protectionMode, claude: session.claude),
                    busy: stage == .checking, steps: session.protectionMode == .current ? nil : stage.step) {
-            primary(stage)
+            if let issue, stage.retries(issue) { retry(issue) } else { primary(stage) }
         }
         LineSwitch(selection: $session.protectionMode, disabled: session.active || session.checkingNetwork)
         if check != nil, check?.problem == nil { result(stage, now) } else { preparation }
@@ -87,8 +96,14 @@ struct HomeView: View {
         notes
     }
 
+    @ViewBuilder private func retry(_ issue: GuardSession.StartIssue) -> some View {
+        Button("重新检查", action: session.inspectNativeNetwork).buttonStyle(HeroButtonStyle()).disabled(session.releasing)
+        Button("再试一次", action: issue.site ? session.openSite : session.startNative).primaryButton(inverted: true).disabled(session.releasing)
+    }
+
     @ViewBuilder private func primary(_ stage: Stage) -> some View {
         switch stage {
+        case .vpn: Button("不断开，继续", action: session.ignoreVPN).buttonStyle(HeroButtonStyle()).disabled(session.releasing)
         case .download: Button("去官网下载") { act(.download) }.primaryButton(inverted: true)
         case .component:
             Button(isolation.installing ? "等待授权…" : isolation.installed ? "更新组件" : "安装组件", action: isolation.install)
@@ -181,7 +196,8 @@ struct HomeView: View {
     @ViewBuilder private var notes: some View {
         if let note = session.thirdPartyNote { Text(note).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4) }
         if let message = isolation.message { Text(message).font(.callout).padding(.horizontal, 4) }
-        if session.title != GuardSession.idleTitle, !session.active {
+        // 上面的卡片已经写了原因就不再重复。
+        if session.title != GuardSession.idleTitle, !session.active, session.title != session.startIssue?.title, session.startIssue?.vpn != true || session.title.hasPrefix("保护规则") {
             Text("上次：\(session.title)。\(session.detail)").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
         }
         if session.lineCheck != nil {
@@ -236,7 +252,7 @@ struct HomeView: View {
             Button("停止并退出 Claude", action: session.stop).buttonStyle(HeroButtonStyle()).disabled(session.stopping)
             Button("检查并恢复", action: session.recoverLine).primaryButton(inverted: true).disabled(session.recovering || session.stopping)
         }
-        Text("聊天内容都在。不会自动恢复，要你点一下。").font(.callout).padding(.horizontal, 4)
+        Text("聊天内容都在。不会自动恢复，要你点一下。" + (vpnBlocksUSB ? "整机 VPN 开着，多半过不了自检，先断开再点恢复。" : "")).font(.callout).padding(.horizontal, 4)
         Panel(title: "公网 IP 变了？", note: "还在认可那组里的 IP 可以直接恢复。出现新 IP 时，点“检查并恢复”会列出来：同一运营商、同一地区的由你决定放不放行；其他情况走完这三步，重新认可一组。", rows: true) {
             StateRow(title: "1  检查新 IP", value: check?.problem ?? (checked ? "检查通过" : "Claude 仍然断网"), tone: check?.problem != nil ? .failed : checked ? .positive : .off) {
                 if session.checkingNetwork { ProgressView().controlSize(.small) } else { Button("检查", action: session.inspectNativeNetwork).disabled(session.recovering) }
@@ -282,7 +298,7 @@ struct HomeView: View {
 
 /// 现在该做什么。主按钮只跟着它变，所以单独写成纯函数来测。
 enum Stage: Equatable {
-    case download, component, check, checking, quitClaude, site, siteTesting, approve, launch, checkedOnly, starting, running, cut
+    case download, component, vpn, check, checking, quitClaude, site, siteTesting, approve, launch, checkedOnly, starting, running, cut
 
     struct Facts {
         var active = false, siteTesting = false, cut = false, launched = false
@@ -290,6 +306,8 @@ enum Stage: Equatable {
         var claude = ClaudeApp.Status.searching
         var claudeRunning = false, installed = true, current = true
         var checking = false, checked = false, seen = false, approved = false
+        /// 用数据线，而 Mac 开着整机 VPN。
+        var vpn = false
     }
 
     static func of(_ f: Facts) -> Stage {
@@ -303,6 +321,8 @@ enum Stage: Equatable {
         }
         // 组件没装、版本不配套或暂时没响应，三种保护都不能启动：没有内核锁线就不算保护。
         if !f.installed || !f.current { return .component }
+        // 能提前看出来的就提前说，不让人等完自检才知道。
+        if f.vpn { return .vpn }
         if !f.checked { return .check }
         if f.approved { return f.claudeRunning ? .quitClaude : .launch }
         // 从 USB 打开检测网站时 Claude 必须已经退出。
@@ -310,10 +330,24 @@ enum Stage: Equatable {
         return f.claudeRunning ? .quitClaude : .approve
     }
 
+    /// 上次没启动成的原因要不要显示在状态卡上。VPN 的原因只在 VPN 还开着时显示。
+    func shows(_ issue: GuardSession.StartIssue) -> Bool {
+        switch self {
+        case .checking, .siteTesting, .starting, .running, .cut, .download, .component: false
+        case .vpn: issue.vpn
+        default: !issue.vpn
+        }
+    }
+
+    /// 能直接重试的步骤才给“再试一次”，否则按这一步该做的来（比如先退出 Claude）。
+    func retries(_ issue: GuardSession.StartIssue) -> Bool {
+        issue.site ? self == .site || self == .approve : self == .launch
+    }
+
     /// 进度条上的第几步，从 0 开始。
     var step: Int {
         switch self {
-        case .download, .component, .check, .checking: 0
+        case .download, .component, .vpn, .check, .checking: 0
         case .site, .siteTesting: 1
         case .approve: 2
         case .quitClaude, .launch, .checkedOnly, .starting, .running, .cut: 3
@@ -324,6 +358,7 @@ enum Stage: Equatable {
         switch self {
         case .download: "没有可用的 Claude Desktop"
         case .component: "先装好隔离组件"
+        case .vpn: GuardSession.StartIssue.vpnTitle
         case .check: check?.problem != nil ? "这条线路现在不能用" : "还没启动保护"
         case .checking: "正在检查线路"
         case .quitClaude: "先退出 Claude"
@@ -340,6 +375,7 @@ enum Stage: Equatable {
         switch self {
         case .download: if case .untrusted(let reason) = claude { reason + "请从官网重新安装。" } else { "先装到「应用程序」里。网页版和终端里的 claude 不归这里管。" }
         case .component: "装一次就行，要输一次 Mac 密码。平时什么都不做。"
+        case .vpn: GuardSession.StartIssue.vpnDetail
         case .check: check?.problem ?? (mode == .current ? "看看现在的网络，不做保护。" : "先检查 \(mode.title) 这条线路，不会连 Claude。")
         case .checking: "比对几个来源的公网 IP，不会连 Claude。"
         case .quitClaude: "它正开着。要从这里打开才受保护，只关窗口不算退出。"

@@ -42,6 +42,7 @@ struct MenuCard: View {
     private var state: (tone: StatusTone, icon: String, title: String, detail: String) {
         if session.lineCut { return (.failed, "shield.slash.fill", "Claude 已断网", session.recovering ? "正在检查线路" : "没有换到别的线路") }
         if session.siteTesting { return (.neutral, "shield", "正在看检测网站", "看完回主窗口点“看完了”") }
+        if !session.active, let issue = session.startIssue { return (.failed, "exclamationmark.shield", "没有启动成功", issue.title) }
         guard session.active else { return (.neutral, "shield", "没有启动保护", "Claude 和平时一样") }
         guard session.runningApp != nil else { return (.neutral, "shield", "正在启动", session.title) }
         let programs = isolation.status?.shield?.programs ?? []

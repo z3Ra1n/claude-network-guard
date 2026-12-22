@@ -51,7 +51,38 @@ final class GuardSession: ObservableObject {
         didSet {
             UserDefaults.standard.set(protectionMode.rawValue, forKey: "nativeProtectionMode")
             modeEvidence = nil
+            startIssue = nil
+            ignoringVPN = false
         }
+    }
+
+    /// 这次为什么没启动成。留在首页，直到用户重试、重新检查或换线路。
+    struct StartIssue: Equatable {
+        let title: String
+        let detail: String
+        /// 卡在打开检测网站这一步，不是打开 Claude。
+        var site = false
+        /// 整机 VPN 挡住的：断开 VPN 就不用再显示。
+        var vpn = false
+
+        static let vpnTitle = "先断开整机 VPN"
+        static let vpnDetail = "开着它，数据线保护多半过不了启动自检。断开后这里会自动进入下一步；启动成功后可以再连上。"
+        static let vpnFailed = StartIssue(title: "整机 VPN 开着，没有启动成功", detail: "Claude 没有打开。断开 VPN 后这里会自动进入下一步；启动成功后可以再连上。", vpn: true)
+    }
+    @Published private(set) var startIssue: StartIssue?
+    /// 用户看过提示，仍要开着整机 VPN 启动数据线保护。
+    @Published private(set) var ignoringVPN = false
+
+    func ignoreVPN() { startIssue = nil; ignoringVPN = true }
+    func vpnGone() {
+        ignoringVPN = false
+        if startIssue?.vpn == true { startIssue = nil }
+    }
+
+    /// 还没开始就不能启动：和启动失败一样留在首页。
+    func refuseStart(_ title: String, _ detail: String) {
+        startIssue = StartIssue(title: title, detail: detail)
+        setState(title, detail)
     }
 
     struct LatencyReading: Identifiable {
@@ -159,6 +190,7 @@ final class GuardSession: ObservableObject {
 
     func inspectNativeNetwork() {
         guard !active || lineCut, !recovering, !checkingNetwork else { return }
+        startIssue = nil
         checkingNetwork = true
         Task {
             // 只有确认当前就是所选线路，才去访问 Claude 的服务；否则一次检测就会把 Wi‑Fi 的地址交给对方。
@@ -242,6 +274,7 @@ final class GuardSession: ObservableObject {
         approved[index] = line
         ApprovedLine.save(approved)
         pendingExit = nil
+        startIssue = nil
         recordEntry("放行了 \(pending.addresses.count) 个新出口 IP", detail: pending.mode.rawValue, kind: .ok)
     }
 
@@ -380,20 +413,21 @@ final class GuardSession: ObservableObject {
         if protectionMode == .usb { startUSB(); return }
         guard !active, !releasing, !checkingNetwork, let selection = target else { return }
         guard !isolation.installed || isolation.current else {
-            setState("隔离组件需要更新", "请先在「设置」里更新组件，否则断网不可靠。")
+            refuseStart("隔离组件需要更新", "请先在「设置」里更新组件，否则断网不可靠。")
             return
         }
         guard let acquired = AppSessionLock() else {
-            setState("已有受保护会话", "请先结束本项目的另一场会话。")
+            refuseStart("已有受保护会话", "请先结束本项目的另一场会话。")
             return
         }
         let bundleID = selection.identity.bundleID
         guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
-            setState("Claude 已在运行", "请先按 ⌘Q 退出 Claude，再从 Guard 启动。")
+            refuseStart("Claude 已在运行", "请先按 ⌘Q 退出 Claude，再从 Guard 启动。")
             return
         }
 
         lock = acquired
+        startIssue = nil
         let run = UUID()
         let mode = protectionMode
         modeEvidence = nil
@@ -939,7 +973,12 @@ final class GuardSession: ObservableObject {
         finishNative(result.sessionTitle ?? title, notes)
     }
 
-    func finishNative(_ title: String, _ detail: String) {
+    func finishNative(_ title: String, _ detail: String, vpn: Bool = false) {
+        // Claude 还没打开就结束、又不是用户取消的：启动失败，原因要留在首页。
+        if active, monitoredApp == nil, !stopping {
+            startIssue = vpn ? .vpnFailed : StartIssue(title: title, detail: detail, site: siteTesting)
+            if vpn { ignoringVPN = false }
+        }
         watchdog?.close()
         watchdog = nil
         lock = nil
@@ -1009,6 +1048,7 @@ final class GuardSession: ObservableObject {
     func beginUSB(_ acquired: AppSessionLock) -> UUID {
         let run = UUID()
         lock = acquired
+        startIssue = nil
         monitoredRun = run
         active = true
         usbSession = true
@@ -1062,7 +1102,7 @@ final class GuardSession: ObservableObject {
     func lockUSB() { lineCut = true }
     func beginRecovery() { recovering = true }
     func endRecovery(locked: Bool) { recovering = false; lineCut = locked }
-    func finishUSB(_ title: String, _ detail: String) { finishNative(title, detail) }
+    func finishUSB(_ title: String, _ detail: String, vpn: Bool = false) { finishNative(title, detail, vpn: vpn) }
 
     func recordEntry(_ message: String, detail: String? = nil, kind: RecordKind? = nil) {
         entries.insert(Entry(message: message, detail: detail, kind: kind ?? RecordKind.classify(message)), at: 0)
@@ -1080,9 +1120,10 @@ final class GuardSession: ObservableObject {
     /// 只给界面截图用：摆出某种状态，不碰网络和组件。
     func preview(claude: ClaudeApp.Status? = nil, mode: NativeProtectionMode? = nil, check: LineCheck? = nil, seen: Bool = false, approved isApproved: Bool = false,
                  running app: NSRunningApplication? = nil, usb: Bool = false, cut: Bool = false, title: String? = nil, detail: String? = nil,
-                 proof: IsolationProof? = nil, exit: LineExit? = nil) {
+                 proof: IsolationProof? = nil, exit: LineExit? = nil, issue: StartIssue? = nil) {
         if let claude { self.claude = claude }
         if let mode { protectionMode = mode }
+        startIssue = issue
         lineCheck = check
         siteOpenedFor = seen ? check?.address : nil
         approved = isApproved ? [ApprovedLine(mode: protectionMode.rawValue, address: check?.address ?? "", date: Date(), asn: check?.asn ?? "64500", country: check?.country ?? "SG")] : []

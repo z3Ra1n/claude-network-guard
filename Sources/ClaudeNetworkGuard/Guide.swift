@@ -24,7 +24,7 @@ enum Guide {
         Item(text: "停用或卸载每个浏览器里的 Claude 插件"),
         Item(text: "浏览器里的 claude.ai 退出登录"),
         Item(text: "退出终端里的 claude 和编辑器里的 Claude Code 插件", detail: "如 VS Code、JetBrains 里的"),
-        Item(text: "关掉系统代理", detail: "如 Clash 里的“系统代理”开关；整机 VPN 不用关"),
+        Item(text: "关掉系统代理", detail: "如 Clash 里的“系统代理”开关；整机 VPN 只有用数据线时要先断开，启动后可以再连"),
         Item(text: "关掉带 DNS 代理的安全软件", detail: "多见于公司或学校的软件，在「系统设置 › 网络 › 过滤条件与代理」里看"),
     ]
 

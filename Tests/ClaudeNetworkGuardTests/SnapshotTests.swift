@@ -32,12 +32,13 @@ final class SnapshotTests: XCTestCase {
         var blocked = armed
         blocked.state = .blocked; blocked.reason = "line_lost"
 
-        func shot(_ name: String, page: Page = .home, status: ControlStatus?, around: Surroundings = .init(), claudeRunning: Bool = false, width: CGFloat = 1040, height: CGFloat = 860, dark: Bool = false, prepare: (GuardSession) -> Void) throws {
+        func shot(_ name: String, page: Page = .home, status: ControlStatus?, around: Surroundings = .init(), claudeRunning: Bool = false, width: CGFloat = 1040, height: CGFloat = 860, dark: Bool = false, tunnel: Bool = false, prepare: (GuardSession) -> Void) throws {
             let session = GuardSession(), model = GuardModel(), surroundings = SurroundingsModel()
             UserDefaults.standard.set(true, forKey: "guideShown")
             session.isolation.preview(status)
             surroundings.preview(around, running: claudeRunning)
             prepare(session)
+            if tunnel { model.preview(routes: [.v4: Route(interface: "utun4", gateway: nil)]) }
             let view = Dashboard(model: model, session: session, isolation: session.isolation, surroundings: surroundings, page: page)
                 .frame(width: width, height: height)
             let host = NSHostingView(rootView: view)
@@ -61,6 +62,9 @@ final class SnapshotTests: XCTestCase {
             try shot("running-warned", status: warned, around: .init(otherClaude: 1), height: 1000, dark: dark) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, title: "USB 专线会话进行中", detail: "", proof: proof, exit: exit) }
             try shot("cut", status: blocked, dark: dark) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, cut: true, title: "USB 已断开，Claude 已断网", detail: "线路已断开。Claude 保持打开但无法联网，不会换到 Wi‑Fi 或 VPN。", proof: proof, exit: exit) }
         }
+        try shot("vpn-first", status: idle, tunnel: true) { $0.preview(claude: ready, mode: .usb) }
+        try shot("vpn-failed", status: idle, tunnel: true) { $0.preview(claude: ready, mode: .usb, check: check, seen: true, approved: true, issue: .vpnFailed) }
+        try shot("start-failed", status: idle) { $0.preview(claude: ready, mode: .usb, check: check, seen: true, approved: true, title: "USB 没有联网", detail: "", issue: .init(title: "USB 没有联网", detail: "en7 已连接，但无法访问外网。请检查手机信号和流量。")) }
         try shot("details", page: .details, status: armed, height: 1120) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, title: "", detail: "", proof: proof, exit: exit) }
         try shot("settings", page: .settings, status: idle, height: 1120) { $0.preview(claude: ready, mode: .usb) }
         try shot("help", page: .help, status: idle, height: 1420) { $0.preview(claude: ready, mode: .usb) }

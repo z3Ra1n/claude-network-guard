@@ -38,6 +38,10 @@ final class GuardModel: ObservableObject {
         return route.displayName.map { "\($0) · \(route.interface)" } ?? route.interface
     }
 
+    #if DEBUG
+    func preview(routes: [IPFamily: Route]) { self.routes = routes }
+    #endif
+
     private func record(_ message: String) {
         events.insert(Event(message: message), at: 0)
         if events.count > 60 { events.removeLast() }

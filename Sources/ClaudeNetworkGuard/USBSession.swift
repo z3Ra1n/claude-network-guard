@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import GuardCore
 
-private struct USBFailure: Error { let title: String; let detail: String }
+private struct USBFailure: Error { let title: String; let detail: String; var vpn = false }
 
 /// USB 专线会话：检查 → 内核规则生效 → 组内自检 → 启动 → 监视。
 /// 断线后应用保留运行但被内核锁在本机，由用户决定恢复或停止，绝不自动换线。
@@ -10,11 +10,11 @@ extension GuardSession {
     func startUSB() {
         guard !active, !releasing, !checkingNetwork, let selection = target else { return }
         guard let acquired = AppSessionLock() else {
-            setState("已有受保护会话", "请先结束另一场会话。")
+            refuseStart("已有受保护会话", "请先结束另一场会话。")
             return
         }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: selection.identity.bundleID).isEmpty else {
-            setState("Claude 已在运行", "请先按 ⌘Q 退出 Claude，再从 Guard 启动。")
+            refuseStart("Claude 已在运行", "请先按 ⌘Q 退出 Claude，再从 Guard 启动。")
             return
         }
         let run = beginUSB(acquired)
@@ -36,7 +36,7 @@ extension GuardSession {
             } catch {
                 guard usbRun(run) else { return }
                 let failure = error as? USBFailure ?? USBFailure(title: "USB 专线未启动", detail: Self.describe(error))
-                finishUSB(failure.title, failure.detail)
+                finishUSB(failure.title, failure.detail, vpn: failure.vpn)
             }
         }
     }
@@ -61,6 +61,11 @@ extension GuardSession {
         // 检查之后才连上的同一台手机的热点，启动时再拦一次。
         if LineCheck.samePhone(route: route, interface: line.interface, gateway: line.gateway) {
             throw USBFailure(title: "Wi‑Fi 和 USB 是同一台手机", detail: LineCheck.samePhoneDetail)
+        }
+        // 开着整机 VPN 多半过不了自检，要等半分钟才知道：先说清楚。恢复时没有别的入口，照常交给自检判断。
+        let tunnel = NetworkCheck.isTunnel(path)
+        if tunnel, !isolation.lockdown, !ignoringVPN, !lineCut, !recovering {
+            throw USBFailure(title: "整机 VPN 开着", detail: "没有打开 Claude。", vpn: true)
         }
         guard let allowed = isolation.allowed else { throw USBFailure(title: "允许的内网地址写得不对", detail: "请在「设置」里改成 10.1.2.3:22 这样的格式，或清空。") }
         setState("正在检查两条线路", "分别测量 USB 与 Mac 原线路的公网出口。")
@@ -106,7 +111,7 @@ extension GuardSession {
             await blockIfOurs()
             throw USBFailure(title: "USB 转发器未就绪", detail: "请重试。")
         }
-        setState("正在做隔离自检", "以受保护身份主动尝试其他线路，全部失败才会启动 Claude。")
+        setState("正在做隔离自检", "以受保护身份主动尝试其他线路，全部失败才会启动 Claude。" + (tunnel ? "开着 VPN 时可能要等半分钟。" : ""))
         // 规则刚生效或刚恢复时网络可能短暂抖动，最多重试一次。
         var evidence = await IsolationModel.prove(usb: line.interface, other: path ?? "none", port: port, confined: selection.canConfine, locked: isolation.lockdown)
         if evidence?.passed(usb: usb.address, other: otherAddress, exits: exits) != true {
@@ -118,7 +123,11 @@ extension GuardSession {
         guard let evidence, evidence.passed(usb: usb.address, other: otherAddress, exits: exits) else {
             await blockIfOurs()
             let failed = evidence?.rows(usb: usb.address, other: otherAddress, exits: exits).filter { !$0.passed && $0.blocking }.map(\.id) ?? ["自检程序未完成"]
-            throw USBFailure(title: "隔离自检未通过", detail: "未通过：" + failed.joined(separator: "、") + "。没有启动 Claude。")
+            // 只有默认路径连不上、没有走到别的线路：是整机 VPN 让系统丢了回包，不是泄漏。
+            if tunnel, evidence?.tcp.isEmpty == true, failed == ["TCP 默认路径"] {
+                throw USBFailure(title: "整机 VPN 开着，自检没通过", detail: "请先断开 VPN 再试，成功后可以再连上。", vpn: true)
+            }
+            throw USBFailure(title: "隔离自检未通过", detail: "未通过：" + failed.joined(separator: "、") + "。没有放行 Claude。可以再试一次；还是不行，先关掉 VPN 和代理软件，再重新检查。")
         }
         // 让界面拿到生效后的状态，避免用旧的“已阻断”误判。
         await isolation.refresh()
@@ -204,8 +213,7 @@ extension GuardSession {
             } catch {
                 guard usbRun(run) else { return }
                 let failure = error as? USBFailure ?? USBFailure(title: "网站没有打开", detail: Self.describe(error))
-                siteProblem(failure.title + "。" + failure.detail)
-                finishUSB(failure.title, failure.detail)
+                finishUSB(failure.title, failure.detail, vpn: failure.vpn)
             }
         }
     }

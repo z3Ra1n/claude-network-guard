@@ -85,6 +85,11 @@ enum NetworkCheck {
         return SHA256.hash(data: Data(hardware.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// 整机 VPN 的虚拟网卡。
+    static func isTunnel(_ interface: String?) -> Bool {
+        interface?.range(of: #"^(utun|ppp|ipsec)[0-9]+$"#, options: .regularExpression) != nil
+    }
+
     static func route(to address: String) -> Route? {
         guard let family = IPFamily.allCases.first(where: { $0.normalizedAddress(address) != nil }) else { return nil }
         return route(family, target: address)

@@ -85,6 +85,47 @@ final class ReminderTests: XCTestCase {
         XCTAssertEqual(Stage.of(f), .site)
     }
 
+    /// 2026-12-20：开着整机 VPN 时，点启动后半分钟又退回“可以启动了”，看不出原因。
+    func testStartFailureStaysOnTheCard() {
+        var f = Stage.Facts()
+        f.claude = .ready(profile())
+        f.vpn = true
+        XCTAssertEqual(Stage.of(f), .vpn, "检查之前就提醒")
+        f.checked = true; f.approved = true
+        XCTAssertEqual(Stage.of(f), .vpn, "不会显示“可以启动了”")
+        f.vpn = false
+        XCTAssertEqual(Stage.of(f), .launch, "断开后自动进入下一步")
+
+        let failed = GuardSession.StartIssue(title: "隔离自检未通过", detail: "")
+        let site = GuardSession.StartIssue(title: "网站没有打开", detail: "", site: true)
+        XCTAssertTrue(Stage.launch.shows(failed) && Stage.launch.retries(failed))
+        XCTAssertTrue(Stage.quitClaude.shows(failed))
+        XCTAssertFalse(Stage.quitClaude.retries(failed), "Claude 开着时先让用户退出，不给重试")
+        XCTAssertTrue(Stage.site.retries(site))
+        XCTAssertFalse(Stage.checking.shows(failed))
+        XCTAssertTrue(Stage.vpn.shows(.vpnFailed))
+        XCTAssertFalse(Stage.launch.shows(.vpnFailed), "VPN 断开后不再显示")
+    }
+
+    func testTunnelInterfaces() {
+        for name in ["utun4", "ppp0", "ipsec0"] { XCTAssertTrue(NetworkCheck.isTunnel(name)) }
+        for name in ["en0", "en7", "bridge100", nil] { XCTAssertFalse(NetworkCheck.isTunnel(name)) }
+    }
+
+    /// 启动失败要留下原因；用户自己取消的不算失败。
+    @MainActor func testOnlyRealFailuresAreKept() {
+        let session = GuardSession()
+        session.refuseStart("Claude 已在运行", "请先退出")
+        XCTAssertEqual(session.startIssue?.title, "Claude 已在运行")
+        session.ignoreVPN()
+        XCTAssertNil(session.startIssue)
+        XCTAssertTrue(session.ignoringVPN)
+        session.vpnGone()
+        XCTAssertFalse(session.ignoringVPN, "下次开着 VPN 还要提醒")
+        session.finishNative("会话已停止", "")
+        XCTAssertNil(session.startIssue, "没有在启动就不算启动失败")
+    }
+
     func testStageStopsForMissingPiecesAndSessions() {
         var f = Stage.Facts()
         f.claude = .missing
