@@ -5,7 +5,7 @@ import Foundation
 public enum GuardContract {
     public static let version = "0.9.3"
     /// 每次改动组件行为都要换。界面和安装脚本按它判断前后台是不是同一份构建，不只看版本号。
-    public static let build = "0.9.3-4"
+    public static let build = "0.9.3-5"
     public static let group = "appnetguard"
     public static let directory = "/Library/PrivilegedHelperTools/AppNetworkGuard"
     public static let runner = directory + "/guardrun"
@@ -166,6 +166,47 @@ public enum GuardNames {
         value.utf8.count <= 253 && value.range(
             of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\z"#,
             options: .regularExpression) != nil
+    }
+}
+
+/// 后台这一侧的收发。对方不读、不发或一点点地发，都不能把后台拖住：到时间就放弃这个连接。
+public enum ControlPeer {
+    private static func limit(_ fd: Int32, _ option: Int32, until deadline: ContinuousClock.Instant) -> Bool {
+        let left = ContinuousClock.now.duration(to: deadline) / .microseconds(1)
+        guard left >= 1 else { return false }
+        var value = timeval(tv_sec: Int(left) / 1_000_000, tv_usec: Int32(Int(left) % 1_000_000))
+        return setsockopt(fd, SOL_SOCKET, option, &value, socklen_t(MemoryLayout<timeval>.size)) == 0
+    }
+
+    /// 读到换行为止；超时、断开或太长返回 nil。
+    public static func readLine(_ fd: Int32, within time: Duration = .seconds(2), max: Int = 8192) -> Data? {
+        let deadline = ContinuousClock.now.advanced(by: time)
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        while !data.contains(10) {
+            guard data.count < max, limit(fd, SO_RCVTIMEO, until: deadline) else { return nil }
+            let count = read(fd, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { return nil }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+        return data
+    }
+
+    @discardableResult
+    public static func send(_ fd: Int32, _ data: Data, within time: Duration = .seconds(2)) -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: time)
+        return data.withUnsafeBytes { bytes in
+            var sent = 0
+            while sent < bytes.count {
+                guard limit(fd, SO_SNDTIMEO, until: deadline) else { return false }
+                let count = write(fd, bytes.baseAddress! + sent, bytes.count - sent)
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { return false }
+                sent += count
+            }
+            return true
+        }
     }
 }
 

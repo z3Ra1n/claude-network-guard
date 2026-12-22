@@ -274,15 +274,8 @@ final class Daemon {
         var one: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         guard getpeereid(client, &uid, &peerGroup) == 0, uid == owner || uid == 0 else { return }
-        var limit = timeval(tv_sec: 2, tv_usec: 0)
-        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 8192)
-        while !data.contains(10), data.count < 8192 {
-            let count = read(client, &buffer, buffer.count)
-            guard count > 0 else { return }
-            data.append(contentsOf: buffer.prefix(count))
-        }
+        // 监视也在这条队列上，不能被一个不读不发的连接拖住。
+        guard let data = ControlPeer.readLine(client) else { return }
         var answer: ControlStatus
         do {
             guard let request = try? JSONDecoder().decode(ControlRequest.self, from: data) else { throw Refusal("invalid_request") }
@@ -298,7 +291,7 @@ final class Daemon {
         }
         answer.events = Array(answer.events.suffix(60))
         guard let payload = try? JSONEncoder().encode(answer) else { return }
-        _ = payload.withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
+        ControlPeer.send(client, payload)
     }
 
     private func perform(_ request: ControlRequest) throws {
@@ -323,7 +316,6 @@ final class Daemon {
         }
     }
 
-    /// 暂停受保护组里所有进程。多扫几遍，接住暂停过程中刚派生出来的子进程。
     /// 暂停受保护组里所有进程，并逐个确认真的停住了。确认后再复扫一遍：
     /// 暂停前一刻刚派生的子进程也要停住；读不到状态又没有确认退出的进程算“没停住”。任何一个没停住就抛出，由调用方转入断网。
     private func holdMembers() throws {

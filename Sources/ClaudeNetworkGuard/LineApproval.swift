@@ -94,17 +94,20 @@ struct ExitGroup: Equatable, Sendable {
     func problem(region: String?, missing: String) -> String? {
         guard !items.isEmpty else { return missing }
         if readings < 2 { return "只有一个来源读到了公网 IP，没法互相核对。请再试一次。" }
-        if items.contains(where: { $0.asn == nil || $0.country == nil }) { return "有出口查不到运营商或地区，没法确认是同一条线路。请再试一次。" }
+        if unidentified { return "有出口查不到运营商或地区，没法确认是同一条线路。请再试一次。" }
         if asns.count > 1 { return "看到的 \(items.count) 个出口分属不同运营商，不能一起认可。" }
         if countries.count > 1 { return "看到的 \(items.count) 个出口分属不同地区，不能一起认可。" }
         if let region, country != region { return "出口地区是\(country ?? "未知")，和你要求的\(region)不一样。" }
         return nil
     }
 
-    /// 和已认可的那组是不是同一运营商、同一地区。
+    /// 有出口查不到运营商或地区：没法判断是不是同一条线路。
+    var unidentified: Bool { items.contains { $0.asn == nil || $0.country == nil } }
+
+    /// 和已认可的那组是不是同一运营商、同一地区。每个出口都要查到并且对上，有一个查不到就不算。
     func sameLine(asn: String?, country: String?) -> Bool {
-        guard let asn, let country, asns == [asn], countries == [country] else { return false }
-        return true
+        guard let asn, let country, !items.isEmpty else { return false }
+        return items.allSatisfy { $0.asn == asn && $0.country == country }
     }
 
     static let sources = ["https://1.1.1.1/cdn-cgi/trace", "https://1.0.0.1/cdn-cgi/trace", "https://checkip.amazonaws.com/",

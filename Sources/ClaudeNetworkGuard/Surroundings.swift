@@ -25,8 +25,8 @@ struct Reminder: Identifiable, Equatable {
         }
         guard mode != .current else { return list }
         if !installed {
-            list.append(.init(id: "component", tone: mode == .usb ? .failed : .warning, title: "还没安装隔离组件",
-                              detail: mode == .usb ? "USB 专线必须有它。装一次就行，要输一次 Mac 密码。" : "没有它，线路出问题时只能退出 Claude，中间可能短暂走别的线路。", action: .component))
+            list.append(.init(id: "component", tone: .failed, title: "还没安装隔离组件",
+                              detail: "没有它不能启动保护。装一次就行，要输一次 Mac 密码。", action: .component))
         } else if !current {
             list.append(.init(id: "outdated", tone: .failed, title: "隔离组件要更新", detail: "和这个版本的 Guard 不配套，更新后才能启动。要输一次 Mac 密码。", action: .component))
         }

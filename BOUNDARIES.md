@@ -14,7 +14,7 @@
 | Code 里运行的命令、git、npm、Python、MCP、子代理 | ✅ | 子进程自动继承 |
 | 云端运行的 Cowork | ✅ 本机这一侧 | 任务本身在 Anthropic 服务器上 |
 | 本机虚拟机里的 Cowork | 未验证 | 推断在隔离组内，没有验证 |
-| 从程序坞、Spotlight 打开的 Claude Desktop | ❌ | 数据线保护中会被 Guard 关掉；VPN、热点模式没有这项检查，保护期间不要这样打开 |
+| 从程序坞、Spotlight 打开的 Claude Desktop | ❌ | 保护期间会被后台关掉，三种模式都一样；没启动保护时不管 |
 | claude.ai 网页、手机 App | ❌ | |
 | Chrome、ego lite、Safari 等外部浏览器及 Claude 插件 | ❌ | 走浏览器自己的网络；服务地址拦截仅为尽力防护，不保证覆盖所有连接 |
 | Claude 通过 `open`、AppleScript、computer use 打开或操作的软件 | ❌ | 它们由系统启动，用自己的网络 |
@@ -78,6 +78,7 @@ cd ~/ClaudeNetworkGuard && ./guard-shell.sh
 7. **DNS 代理类的系统扩展**（Cisco Umbrella 之类）在防火墙之前接管域名查询。
    - Claude 的命令用 TCP 查 DNS（53 端口）会被进程级限制拒绝，UDP 早就被拒。
    - Claude 自带的 Helper、`sandbox-exec` 里运行的程序没有这层限制，只能发现后记录，装有这类扩展时可能封不住。泄漏的只是域名查询，不是 Claude 的内容。
+   - Claude 的终端面板只给系统自带的 zsh、bash 补上这层限制。默认 shell 是 fish 或 Homebrew 版本时，终端面板里的命令也没有，但仍在隔离组里，由防火墙管。
    - 首页会提醒你有这类软件。最好停用或卸载。
 8. **透明代理类 VPN**（按应用分流）可能把转发器的连接也接走。启动检查和 IP 核对能发现大部分情况。
 9. **AppleScript 启动的命令**没有进程级限制：UDP 可能先漏 1 个包再被封，TCP 照样由防火墙管。
@@ -113,7 +114,7 @@ cd ~/ClaudeNetworkGuard && ./guard-shell.sh
 
 ## 和 VPN 一起用
 
-**不需要关 VPN。** 数据线保护时，Claude 走 USB，其他软件走 VPN。
+**一般不需要关 VPN。** 数据线保护时，Claude 走 USB，其他软件走 VPN。但先开着整机 VPN 再启动或恢复数据线保护，自检的“TCP 默认路径”可能连不上，这时会拒绝启动（没有泄漏）。遇到时先断开 VPN，启动后再连。
 
 | | 整机 VPN（虚拟网卡） | 代理软件（本机端口） |
 |---|---|---|
@@ -130,7 +131,7 @@ VPN 开启“禁止一切非 VPN 流量”或清空防火墙时，可能导致�
 下面这些情况没有验证过，不保证表现：
 
 - 同一条线路上出口真的换成组外 IP 时的断网
-- USB、VPN 保护中真的更新一次 Claude（热点保护中已实测：2026-12-19 下载、重启、拦下保护外打开、在保护里重新打开都正常）
+- VPN 保护中真的更新一次 Claude（热点 2026-12-19、USB 2026-12-22 已实测：下载、重启、在保护里重新打开都正常）
 - 睡眠唤醒、重启电脑
 - 其他 VPN，以及 Clash、mihomo 真实切到直连
 - 外部浏览器登录的完整流程、Chrome 里的 Claude 插件

@@ -77,7 +77,7 @@ struct HealthOverview: Equatable {
             Tile(icon: "cable.connector", title: "线路", value: "只走 USB", tone: .positive, action: "线断了就断网"),
             Tile(icon: "mappin.and.ellipse", title: "公网 IP",
                  value: stale ? "超过 1 分钟没读到" : checked == nil ? "等待第一次核对" : "和启动时一样",
-                 tone: stale ? .warning : checked == nil ? .neutral : .positive, action: "变了就断网，读不到只提醒"),
+                 tone: stale ? .warning : checked == nil ? .neutral : .positive, action: "变了或 1 分钟读不到就断网"),
             Tile(icon: "magnifyingglass", title: "网址查询（DNS）",
                  value: status.strictDNS ? "全部走 USB" : status.protectedDomains.isEmpty ? "转发器内走 USB" : "转发器和 \(app) 的域名走 USB",
                  tone: status.strictDNS ? .positive : .neutral, action: "只提醒"),

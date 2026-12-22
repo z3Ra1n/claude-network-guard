@@ -219,6 +219,12 @@ final class GuardSession: ObservableObject {
             return nil
         }
         let sample = ExitGroup(items: fresh, readings: 2)
+        // 只是没查到，不等于换了运营商：不给放行，也不说成是别的线路。
+        guard !sample.unidentified else {
+            if pendingExit?.mode == mode { pendingExit = nil }
+            recordEntry("出现 \(fresh.count) 个没认可过的出口 IP", detail: "没查到运营商或地区，不能放行", kind: .warning)
+            return "出现了没认可过的出口 IP，但没查到它的运营商或地区，没法判断能不能放行。请再试一次。"
+        }
         let same = sample.sameLine(asn: line.asn, country: line.country)
         pendingExit = PendingExit(mode: mode, addresses: fresh.map(\.address), carrier: sample.carrier ?? fresh.first?.asn,
                                   country: sample.country ?? fresh.first?.country, sameLine: same)
@@ -477,7 +483,7 @@ final class GuardSession: ObservableObject {
                       app.bundleIdentifier == bundleID,
                       app.executableURL?.resolvingSymlinksInPath().path == selection.identity.executable,
                       process.startedAt >= requestedAt.addingTimeInterval(-1) else {
-                    finishNative("无法确认会话归属", "保留现有进程。请退出 Claude 后重试。")
+                    finishNative("无法确认会话归属", "已结束刚打开的 Claude，请重试。")
                     return
                 }
                 monitoredApp = app

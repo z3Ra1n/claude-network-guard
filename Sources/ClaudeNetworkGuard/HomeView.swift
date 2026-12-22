@@ -113,7 +113,7 @@ struct HomeView: View {
             case .usb:
                 StateRow(title: "iPhone 数据线", value: isolation.lines.isEmpty ? "没有识别到，解锁手机并打开个人热点" : "已连接", tone: isolation.lines.isEmpty ? .warning : .positive)
                 let own = model.routes?[.v4].map { route in !isolation.lines.contains { $0.interface == route.interface } } ?? false
-                StateRow(title: "Mac 自己的网络", value: model.routes == nil ? "正在读取" : own ? "有，用来对比" : "没有，请连上 Wi‑Fi", tone: model.routes == nil ? .off : own ? .positive : .warning)
+                StateRow(title: "Mac 自己的网络", value: model.routes == nil ? "正在读取" : own ? "有，用来对比" : "没有，也可以启动，整台 Mac 都走手机", tone: model.routes == nil ? .off : own ? .positive : .off)
             case .vpn:
                 let tunnel = model.routes?[.v4]?.interface.hasPrefix("utun") == true
                 StateRow(title: "全机 VPN", value: model.routes == nil ? "正在读取" : tunnel ? "已连接" : "没有看到，要用全局模式", tone: model.routes == nil ? .off : tunnel ? .positive : .warning)
@@ -236,7 +236,7 @@ struct HomeView: View {
             Button("停止并退出 Claude", action: session.stop).buttonStyle(HeroButtonStyle()).disabled(session.stopping)
             Button("检查并恢复", action: session.recoverLine).primaryButton(inverted: true).disabled(session.recovering || session.stopping)
         }
-        Text("聊天内容都在。不会自动恢复，要你点一下。" + (session.protectionMode == .usb ? "恢复前 Wi‑Fi 也要开着。" : "")).font(.callout).padding(.horizontal, 4)
+        Text("聊天内容都在。不会自动恢复，要你点一下。").font(.callout).padding(.horizontal, 4)
         Panel(title: "公网 IP 变了？", note: "还在认可那组里的 IP 可以直接恢复。出现新 IP 时，点“检查并恢复”会列出来：同一运营商、同一地区的由你决定放不放行；其他情况走完这三步，重新认可一组。", rows: true) {
             StateRow(title: "1  检查新 IP", value: check?.problem ?? (checked ? "检查通过" : "Claude 仍然断网"), tone: check?.problem != nil ? .failed : checked ? .positive : .off) {
                 if session.checkingNetwork { ProgressView().controlSize(.small) } else { Button("检查", action: session.inspectNativeNetwork).disabled(session.recovering) }

@@ -68,7 +68,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .confirmationDialog("移除后不能用 USB 专线，VPN 和热点也没有内核断网。", isPresented: $confirmRemoval.value) {
+        .confirmationDialog("移除后，三种保护都不能启动。", isPresented: $confirmRemoval.value) {
             Button("移除组件", role: .destructive, action: isolation.uninstall)
         }
     }
