@@ -225,7 +225,7 @@ struct HomeView: View {
             Button(session.stopping ? "正在退出…" : "停止并退出 Claude", action: session.stop).buttonStyle(HeroButtonStyle()).disabled(session.stopping)
         }
         ReminderList(items: Reminder.whileRunning(shield: isolation.status?.shield, closedOutsideAt: session.closedOutsideAt,
-                                                  mode: session.protectionMode, around: surroundings.now, now: now), act: act)
+                                                  mode: session.protectionMode, around: surroundings.now, labels: labels, now: now), act: act)
         if !health.tiles.isEmpty {
             Panel(title: "正在看守", rows: true) { ForEach(health.tiles) { TileRow(tile: $0, showAction: true) } } trailing: { eye }
         }
@@ -269,9 +269,11 @@ struct HomeView: View {
 
     // MARK: 结论
 
+    /// 拦下过东西才要查：把 en0 叫成 Wi‑Fi。
+    private var labels: [String: String] { isolation.status?.shield?.caught?.isEmpty == false ? NetworkCheck.interfaceLabels() : [:] }
+
     private func overview(_ now: Date) -> HealthOverview {
         let app = "Claude"
-        let labels = isolation.status?.shield?.hits?.isEmpty == false ? NetworkCheck.interfaceLabels() : [:]
         if session.usbSession, session.active, !session.siteTesting {
             let busy = session.recovering ? "正在检查线路" : isolation.status?.state == .armed ? nil : session.title
             return .usb(app: app, status: isolation.status, locked: session.lineCut && !session.recovering, busy: busy, exit: session.usbExit,
@@ -290,7 +292,7 @@ struct HomeView: View {
                      approved: session.isApproved(session.protectionMode, report?.exits[.v4]?.address), ipv4Only: session.kernelLocked,
                      quits: live && !session.kernelLocked, checkOnly: session.protectionMode == .current,
                      probe: session.probe.flatMap { $0.address == check?.address ? $0 : nil },
-                     usbIdle: !isolation.lines.isEmpty && !isolation.lines.contains { $0.interface == report?.routes[.v4]?.interface }, labels: labels)
+                     usbIdle: !isolation.lines.isEmpty && !isolation.lines.contains { $0.interface == report?.routes[.v4]?.interface }, labels: labels, now: now)
     }
 }
 
@@ -616,7 +618,13 @@ private struct ReminderList: View {
 private struct ReminderRow: View {
     let item: Reminder
     let act: (Reminder.Action) -> Void
-    @StateObject private var open = ViewState(false)
+    @StateObject private var open: ViewState<Bool>
+
+    init(item: Reminder, act: @escaping (Reminder.Action) -> Void) {
+        self.item = item
+        self.act = act
+        _open = StateObject(wrappedValue: ViewState(item.expanded))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

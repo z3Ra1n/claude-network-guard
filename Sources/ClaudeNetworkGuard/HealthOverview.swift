@@ -22,21 +22,14 @@ struct HealthOverview: Equatable {
     }
 
     /// “其他软件”只在有事时出现。
-    static func others(_ shield: ControlStatus.Shield?, app: String, labels: [String: String]) -> Tile? {
+    static func others(_ shield: ControlStatus.Shield?, app: String, labels: [String: String], now: Date) -> Tile? {
         guard let shield else { return nil }
-        let names = shield.programs.joined(separator: "、")
-        let quiet = shield.verified && names.isEmpty && shield.blockedPackets == 0 && shield.uncovered.isEmpty
-        if quiet { return nil }
-        let value = !shield.verified ? "拦截还没验证" : !names.isEmpty ? "已拦下：\(names)"
-            : shield.blockedPackets > 0 ? "已拦下 \(shield.blockedPackets) 个包" : "有 \(shield.uncovered.count) 个域名拦不到"
-        var details = (shield.hits ?? []).sorted { $0.last > $1.last }.map { hit in
-            let line = hit.interface.map { name in labels[name].map { "\($0)（\(name)）" } ?? (name.hasPrefix("utun") ? "VPN 或系统隧道（\(name)）" : name) } ?? "线路不明"
-            let when = hit.first.formatted(date: .omitted, time: .standard) + (hit.last.timeIntervalSince(hit.first) >= 1 ? " 到 " + hit.last.formatted(date: .omitted, time: .standard) : "")
-            return hit.program.map { "\($0)：想走 \(line)，已拦 · \(when)" } ?? "没认出是哪个软件：当时 Mac 默认线路是 \(line)，已拦 · \(when)"
-        }
-        details += shield.uncovered.map { "拦不到 \($0)（和其他网站共用地址）" }
+        let callers = BlockedCaller.recent(shield, now: now)
+        if shield.verified && callers.isEmpty && shield.uncovered.isEmpty { return nil }
+        let value = !shield.verified ? "拦截还没验证" : !callers.isEmpty ? "已拦下：" + callers.map(\.name).joined(separator: "、") : "有 \(shield.uncovered.count) 个域名拦不到"
+        let details = callers.map { "\($0.name)：\($0.trace(labels))" } + shield.uncovered.map { "拦不到 \($0)（和其他网站共用地址）" }
         return Tile(icon: "square.stack.3d.up", title: "其他软件想连 \(app)", value: value, tone: .warning,
-                    action: details.isEmpty ? "走别的线路连 \(app) 就拦" : "点开看是哪个软件、哪条线路", details: details)
+                    action: details.isEmpty ? "走别的线路连 \(app) 就拦" : "点开看走哪条线路、连哪里", details: details)
     }
 
     var tone: StatusTone
@@ -90,7 +83,7 @@ struct HealthOverview: Equatable {
         ]
         if status.shield == nil {
             tiles.append(Tile(icon: "square.stack.3d.up", title: "其他软件", value: "拦截没有启用", tone: .warning, action: "停止后重新启动"))
-        } else if let tile = others(status.shield, app: app, labels: labels) { tiles.append(tile) }
+        } else if let tile = others(status.shield, app: app, labels: labels, now: now) { tiles.append(tile) }
         let warnings = tiles.filter { $0.tone == .warning }.count
         return Self(tone: warnings == 0 ? .positive : .warning, headline: "\(app) 正在走 iPhone USB",
                     detail: warnings == 0 ? "没有发现异常" : noun(warnings),
@@ -123,7 +116,7 @@ struct HealthOverview: Equatable {
 
     static func line(app: String, mode: NativeProtectionMode?, report: NativeDiagnostics.Report?, freshness: ReportFreshness?,
                      warning: String?, shield: ControlStatus.Shield?, hideAddresses: Bool,
-                     cut: String? = nil, problem: String? = nil, approved: Bool = false, ipv4Only: Bool = false, quits: Bool = false, checkOnly: Bool = false, probe: ServiceProbe? = nil, usbIdle: Bool = false, labels: [String: String] = [:]) -> Self {
+                     cut: String? = nil, problem: String? = nil, approved: Bool = false, ipv4Only: Bool = false, quits: Bool = false, checkOnly: Bool = false, probe: ServiceProbe? = nil, usbIdle: Bool = false, labels: [String: String] = [:], now: Date = Date()) -> Self {
         if let cut { return Self(tone: .failed, headline: "\(app) 已断网", detail: cut + " 没有换到其他线路，确认后再恢复。") }
         guard let report, let freshness else {
             return Self(tone: .off, headline: mode == nil ? "还没检查" : "正在检查", detail: "不用打开 \(app)。检查不会连 \(app)。")
@@ -160,7 +153,7 @@ struct HealthOverview: Equatable {
             tiles.append(Tile(icon: "cloud", title: "\(app) 服务", value: bad == 0 ? "能连上" + (report.latency.map { " · \($0) ms" } ?? "") : "有 \(bad) 个连不上",
                               tone: bad == 0 ? .positive : .warning, action: "只提醒"))
         }
-        if live, let tile = others(shield, app: app, labels: labels) { tiles.append(tile) }
+        if live, let tile = others(shield, app: app, labels: labels, now: now) { tiles.append(tile) }
 
         var result = Self(tone: .positive, headline: live ? "\(app) 正在走 \(mode!.rawValue)" : "这条线路检查通过", detail: "没有发现异常",
                           facts: [Fact(label: "公网 IP", value: main.map { hideAddresses ? "已隐藏" : $0.address } ?? "没读到"),

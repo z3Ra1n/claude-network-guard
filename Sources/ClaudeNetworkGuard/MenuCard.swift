@@ -45,8 +45,8 @@ struct MenuCard: View {
         if !session.active, let issue = session.startIssue { return (.failed, "exclamationmark.shield", "没有启动成功", issue.title) }
         guard session.active else { return (.neutral, "shield", "没有启动保护", "Claude 和平时一样") }
         guard session.runningApp != nil else { return (.neutral, "shield", "正在启动", session.title) }
-        let programs = isolation.status?.shield?.programs ?? []
-        return programs.isEmpty ? (.positive, "checkmark.shield.fill", "Claude 受保护", session.protectionMode.sentence)
-            : (.warning, "exclamationmark.shield.fill", "Claude 受保护", "拦下了 \(programs.joined(separator: "、"))")
+        let callers = BlockedCaller.recent(isolation.status?.shield, now: Date())
+        return callers.isEmpty ? (.positive, "checkmark.shield.fill", "Claude 受保护", session.protectionMode.sentence)
+            : (.warning, "exclamationmark.shield.fill", "Claude 受保护", callers.count == 1 ? callers[0].title : "拦下了 \(callers.count) 个来源")
     }
 }

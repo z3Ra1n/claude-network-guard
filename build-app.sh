@@ -9,13 +9,13 @@ staging="$(mktemp -d "$PWD/build/.bundle.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 bundle="$staging/Claude Network Guard.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-for name in ClaudeNetworkGuard guardnetd guardrelay guardrun guardshell guardcheck guardwatch; do
+for name in ClaudeNetworkGuard guardnetd guardrelay guardflows guardrun guardshell guardcheck guardwatch; do
   install -m 755 "$bin/$name" "$bundle/Contents/MacOS/$name"
 done
 install -m 644 Info.plist "$bundle/Contents/Info.plist"
 install -m 644 assets/Guard.icns "$bundle/Contents/Resources/Guard.icns"
 install -m 755 scripts/install-component.sh scripts/uninstall-component.sh "$bundle/Contents/Resources/"
-for name in guardnetd guardrelay guardrun guardshell guardcheck guardwatch; do
+for name in guardnetd guardrelay guardflows guardrun guardshell guardcheck guardwatch; do
   codesign --force --sign - --identifier "local.appnetworkguard.$name" "$bundle/Contents/MacOS/$name"
 done
 codesign --force --sign - "$bundle"

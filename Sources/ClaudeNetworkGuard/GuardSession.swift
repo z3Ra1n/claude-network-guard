@@ -1120,7 +1120,8 @@ final class GuardSession: ObservableObject {
     /// 只给界面截图用：摆出某种状态，不碰网络和组件。
     func preview(claude: ClaudeApp.Status? = nil, mode: NativeProtectionMode? = nil, check: LineCheck? = nil, seen: Bool = false, approved isApproved: Bool = false,
                  running app: NSRunningApplication? = nil, usb: Bool = false, cut: Bool = false, title: String? = nil, detail: String? = nil,
-                 proof: IsolationProof? = nil, exit: LineExit? = nil, issue: StartIssue? = nil) {
+                 proof: IsolationProof? = nil, exit: LineExit? = nil, issue: StartIssue? = nil, records: [Entry]? = nil) {
+        if let records { entries = records }
         if let claude { self.claude = claude }
         if let mode { protectionMode = mode }
         startIssue = issue

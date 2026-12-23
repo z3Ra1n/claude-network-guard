@@ -199,11 +199,12 @@ final class Daemon {
     private var emptyTicks = 0
     private var hadMembers = false
     private let background = DispatchQueue(label: "guard.netd.background", attributes: .concurrent)
-    private var shieldLoaded = ""
     private var shieldNetworks: [AddressBlock] = []
-    private var shieldPackets: UInt64 = 0
-    private var shieldScans = 0
-    private var unexplained: (date: Date, interface: String?)?
+    /// 每个域名解析到过的地址，用来说出拦下的包发往哪个网站。
+    private var shieldNames: [String: Set<AddressBlock>] = [:]
+    private var tracker = BlockTracker()
+    private var flows: FlowWatch?
+    private var flowsTriedAt = Date.distantPast
     private var resolvingShield = false
     private struct Permit { let interface: String; let link: LinkState; let until: Date }
     private var permitted: Permit?
@@ -455,6 +456,8 @@ final class Daemon {
         session = next
         status.mode = mode
         status.interface = interface
+        // 先看着，再开始拦，这样一开始就拦到的也说得清是谁。最多等半秒，开不起来也照常保护。
+        if flows == nil, !shieldNetworks.isEmpty { startFlows(); flows?.waitUntilReady(0.5) }
         do {
             // 先拦保护外的程序，再放行受保护应用。
             try loadShield(armed: true)
@@ -665,16 +668,20 @@ final class Daemon {
         guard let session, session.shield?.isEmpty == false else { clearShield(); return }
         // 断网期间只有用户主动看检测网站时才有例外，并且绑定当时那块网卡的地址。
         let open = armed ? session.interface : permitted?.interface
-        let text = ServiceShield.rules(interface: open,
-                                       address: armed ? (session.mode == .pin ? session.address : "")
-                                           : permitted.map { $0.interface.hasPrefix("en") ? ($0.link.ipv4 ?? "") : "" } ?? "",
-                                       networks: shieldNetworks, canaryAnywhere: open != nil && open == defaultInterface())
-        guard run("/sbin/pfctl", ["-q", "-a", ServiceShield.anchor, "-f", "-"], input: text).status == 0 else {
+        let address = armed ? (session.mode == .pin ? session.address : "")
+            : permitted.map { $0.interface.hasPrefix("en") ? ($0.link.ipv4 ?? "") : "" } ?? ""
+        func load(traced: Bool) -> Bool {
+            let text = ServiceShield.rules(interface: open, address: address, networks: shieldNetworks,
+                                           canaryAnywhere: open != nil && open == defaultInterface(), traced: traced)
+            return run("/sbin/pfctl", ["-q", "-a", ServiceShield.anchor, "-f", "-"], input: text).status == 0
+        }
+        // 分开计数的写法万一不被这个系统接受，就用原来的写法：少一点说明，拦的一样多。
+        guard load(traced: true) || load(traced: false) else {
             status.shield?.verified = false
             throw Refusal("shield_load_failed")
         }
-        shieldLoaded = text
-        shieldPackets = 0  // 重新装载后计数从零开始
+        tracker.reload(at: Date())
+        flows?.ask(shieldNetworks)
         var shield = status.shield ?? .init()
         shield.networks = shieldNetworks.map(\.description).sorted()
         status.shield = shield
@@ -685,10 +692,11 @@ final class Daemon {
     private func clearShield() {
         // 守护进程可能是崩溃后重启的，内核里或许还留着旧规则，所以总是清一次。
         _ = run("/sbin/pfctl", ["-q", "-a", ServiceShield.anchor, "-F", "rules"])
-        shieldLoaded = ""
         shieldNetworks = []
-        shieldPackets = 0
-        unexplained = nil
+        shieldNames = [:]
+        tracker = BlockTracker()
+        flows?.stop()
+        flows = nil
         status.shield = nil
     }
 
@@ -723,40 +731,63 @@ final class Daemon {
             return
         }
         if status.shield?.verified != true { status.shield?.verified = proveShield() }
-        let packets = ServiceShield.packets(in: labels, label: ServiceShield.label) ?? 0
-        if packets > shieldPackets {
-            status.shield?.blockedPackets += packets - shieldPackets
-            shieldPackets = packets
-            shieldScans = 6
-            if unexplained == nil { unexplained = (Date(), defaultInterface()) }
-            once("shield-hit", kind: "shield", detail: "保护外的软件尝试从其他线路连接 Claude 的服务，已拦截")
+        // 以 root 也看不全就退一步，只看这个用户自己的程序；它自己退出了就过一分钟再开。
+        if let flows, flows.failed, !flows.limited { startFlows(limited: true) }
+        else if flows?.alive != true, Date().timeIntervalSince(flowsTriedAt) > 60 { startFlows(limited: flows?.limited == true) }
+        flows?.prove()
+        status.shield?.traced = flows?.complete == true
+        let now = Date()
+        status.shield?.blockedPackets += tracker.count(ServiceShield.blocks(in: labels), interface: defaultInterface(), at: now)
+        guard tracker.waiting else { return }
+        let live = flows?.working == true
+        for finding in tracker.settle(live ? flows?.table ?? FlowTable() : scanFlows(), live: live, covers: { flows?.covers($0) == true },
+                                      except: status.state == .armed ? session.interface : permitted?.interface, at: now) { report(finding) }
+        // 还开着的连接要问了才报：没对上就问一次，下一秒接着对。
+        if live, tracker.waiting { flows?.ask() }
+    }
+
+    private func startFlows(limited: Bool = false) {
+        flowsTriedAt = Date()
+        flows?.stop()
+        flows = FlowWatch(gid: gid, owner: owner, limited: limited)
+        if !shieldNetworks.isEmpty { flows?.ask(shieldNetworks) }
+    }
+
+    private func report(_ item: BlockTracker.Finding) {
+        let sites = ServiceShield.sites(in: item.block.network, names: shieldNames)
+        let hit = ControlStatus.Shield.Hit(item.source, caller: item.caller, interface: item.interface, sites: Array(sites.prefix(4)), at: item.date)
+        status.shield?.note(hit)
+        let site = sites.isEmpty ? item.block.network?.description ?? "地址不明" : sites.prefix(4).joined(separator: "、") + (sites.count > 4 ? " 等" : "")
+        let target = "从 \(item.interface ?? "其他线路") 连 Claude（\(site)）"
+        let trail = item.last.map { "；最近断开的是 \($0.caller.name)，\(max(0, Int(item.date.timeIntervalSince($0.closedAt ?? item.date)))) 秒前" } ?? ""
+        switch item.source {
+        case .program: once("shield-\(hit.id)", kind: "shield", detail: "\(item.caller?.name ?? "?") 不在保护内，想\(target)，已拦截", hit: hit.id)
+        case .foreign: once("shield-\(hit.id)", kind: "shield", detail: "有连接想\(target)，已拦截；这台 Mac 上没有软件对得上\(trail)", hit: hit.id)
+        case .unknown: once("shield-\(hit.id)", kind: "shield", detail: "有连接想\(target)，已拦截；没认出是哪个软件", hit: hit.id)
+        case .leftover:
+            // 不用用户处理，但留下线索。最多十分钟记一条。
+            once("leftover-\(Int(item.date.timeIntervalSince1970) / 600)", kind: "leftover",
+                 detail: "旧连接断开时剩下的 \(item.packets) 个包（\(site)），不属于任何正在运行的软件，已拦截\(trail)", hit: hit.id)
         }
-        // 平时每 2 秒找一次漏网的连接；刚拦到时每秒找，尽量认出是哪个软件。
-        guard shieldScans > 0 || tickCount % 8 == 0 else { return }
-        shieldScans = max(0, shieldScans - 1)
-        defer {
-            // 找了几秒都没认出程序，就如实记一条“没认出”。
-            if shieldScans == 0, let miss = unexplained {
-                unexplained = nil
-                status.shield?.note(nil, interface: miss.interface, at: miss.date)
-            }
-        }
+    }
+
+    /// guardflows 不能用时的老办法：翻一遍所有程序现在开着的连接。很快就关掉的看不到。
+    private func scanFlows() -> FlowTable {
+        var table = FlowTable(), number: UInt64 = 0
         let all = ProcessAudit.processes()
         let inside = Set(ProcessAudit.members(of: gid, in: all).map(\.pid))
         for process in all where !inside.contains(process.pid) && process.pid != getpid() {
             for socket in ProcessAudit.sockets(of: process.pid) {
-                guard let remote = AddressBlock(socket.remote), shieldNetworks.contains(where: { $0.contains(remote) }),
-                      !session.addresses.contains(socket.local), permitted?.link.addresses.contains(socket.local) != true else { continue }
-                unexplained = nil
-                status.shield?.note(process.name, interface: LinkState.interface(holding: socket.local) ?? defaultInterface(), at: Date())
-                var programs = status.shield?.programs ?? []
-                if !programs.contains(process.name) {
-                    programs.append(process.name)
-                    status.shield?.programs = programs.suffix(20)
+                guard let remote = AddressBlock(socket.remote), shieldNetworks.contains(where: { $0.contains(remote) }) else { continue }
+                number += 1
+                let flow = ServiceFlow(id: number, udp: socket.udp, remote: remote, interface: LinkState.interface(holding: socket.local), pid: process.pid, name: process.name)
+                table.note(flow) { flow in
+                    let caller = ServiceCaller.identify(flow)
+                    return (caller, caller.path == GuardContract.relay)
                 }
-                once("shield-\(process.name)", kind: "shield", detail: "\(process.name) 不在保护内，想从其他线路连接 Claude 的服务，已拦截")
             }
         }
+        return table
     }
 
     /// 域名的地址会变：每分钟重新解析，只增不减，直到会话结束。
@@ -765,10 +796,10 @@ final class Daemon {
               session.mode == .pin || !status.protectedDomains.isEmpty else { return }
         resolvingShield = true
         background.async { [weak self] in
-            var found: Set<AddressBlock> = [], uncovered: Set<String> = []
+            var found: Set<AddressBlock> = [], uncovered: Set<String> = [], names: [String: Set<AddressBlock>] = [:]
             for name in ServiceShield.names(for: domains) {
                 for address in Self.resolve(name) {
-                    if ServiceShield.isBlockable(address) { found.insert(address) }
+                    if ServiceShield.isBlockable(address) { found.insert(address); names[name, default: []].insert(address) }
                     else if ServiceShield.isShared(address) { uncovered.insert(name) }
                 }
             }
@@ -777,6 +808,7 @@ final class Daemon {
                 self.resolvingShield = false
                 guard self.session?.shield == domains else { return }
                 self.status.shield?.uncovered = uncovered.sorted()
+                self.shieldNames.merge(names) { $0.union($1) }
                 let added = found.filter { address in !self.shieldNetworks.contains { $0.contains(address) } }
                 guard !added.isEmpty else { return }
                 self.shieldNetworks = Array((self.shieldNetworks + added).prefix(256))
@@ -1025,13 +1057,13 @@ final class Daemon {
 
     private func kill(_ entries: [ProcessEntry], signal: Int32) { for entry in entries where entry.pid > 1 { Darwin.kill(entry.pid, signal) } }
 
-    private func once(_ key: String, kind: String, detail: String) {
+    private func once(_ key: String, kind: String, detail: String, hit: String? = nil) {
         guard reported.insert(key).inserted else { return }
-        record(kind, detail)
+        record(kind, detail, hit: hit)
     }
 
-    private func record(_ kind: String, _ detail: String) {
-        status.events = Array((status.events + [.init(kind: kind, detail: detail)]).suffix(200))
+    private func record(_ kind: String, _ detail: String, hit: String? = nil) {
+        status.events = Array((status.events + [.init(kind: kind, detail: detail, hit: hit)]).suffix(200))
         try? JSONEncoder().encode(status.events).write(to: URL(fileURLWithPath: eventFile), options: .atomic)
         NSLog("%@ %@", kind, detail)
     }

@@ -12,6 +12,8 @@ struct Reminder: Identifiable, Equatable {
     let title: String
     let detail: String
     var action: Action?
+    /// 一出现就展开：是谁、怎么办，不用点开才知道。
+    var expanded = false
 
     /// 启动之前。
     static func beforeStart(claude: ClaudeApp.Status, running: Bool, installed: Bool, current: Bool, mode: NativeProtectionMode, around: Surroundings) -> [Reminder] {
@@ -49,11 +51,10 @@ struct Reminder: Identifiable, Equatable {
     }
 
     /// 保护进行中。
-    static func whileRunning(shield: ControlStatus.Shield?, closedOutsideAt: Date?, mode: NativeProtectionMode, around: Surroundings, now: Date) -> [Reminder] {
-        var list: [Reminder] = []
-        if let shield, !shield.programs.isEmpty {
-            list.append(.init(id: "shield", tone: .warning, title: "拦下了 \(shield.programs.joined(separator: "、"))",
-                              detail: "它们在保护外，想从别的线路连 Claude。常见的是浏览器的 Claude 插件，或者打开着的 claude.ai 网页。移除插件、关掉网页就好。", action: .help))
+    static func whileRunning(shield: ControlStatus.Shield?, closedOutsideAt: Date?, mode: NativeProtectionMode, around: Surroundings, labels: [String: String] = [:], now: Date) -> [Reminder] {
+        let callers = BlockedCaller.recent(shield, now: now)
+        var list = callers.prefix(3).map {
+            Reminder(id: "shield-\($0.name)", tone: .warning, title: $0.title, detail: $0.detail(labels), expanded: true)
         }
         if let shield, !shield.uncovered.isEmpty {
             list.append(.init(id: "uncovered", tone: .warning, title: "有 \(shield.uncovered.count) 个域名拦不到", detail: "它们和别的网站共用地址。Claude 自己不受影响，只是保护外的软件能连到它们。"))
@@ -64,7 +65,8 @@ struct Reminder: Identifiable, Equatable {
         if around.dnsProxy {
             list.append(.init(id: "dns", tone: .warning, title: "有软件接管了域名查询（DNS）", detail: "少量域名查询可能不走所选线路。", action: .help))
         }
-        if around.otherClaude > 0 {
+        // 已经写了拦下它、怎么办，就不再说一遍。
+        if around.otherClaude > 0, !callers.contains(where: { $0.kind == .claude }) {
             list.append(.init(id: "terminal", tone: .neutral, title: "终端或编辑器里开着 claude",
                               detail: mode == .usb ? "它不受保护，现在连不上 Claude。" : "它不受保护，只是刚好走同一条线路。", action: .help))
         }

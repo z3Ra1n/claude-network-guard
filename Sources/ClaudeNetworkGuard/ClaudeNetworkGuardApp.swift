@@ -35,12 +35,11 @@ struct ClaudeNetworkGuardApp: App {
         session.refreshClaude()
         surroundings.monitor()
         session.isolation.onEvent = { [weak session] event in
-            guard ["escape", "udp", "dns", "repair", "killed", "shield", "exit", "outside", "update"].contains(event.kind) else { return }
-            let record = RecordKind.daemon(event.kind, detail: event.detail)
-            session?.recordEntry(record.title, detail: event.detail, kind: record.kind)
-            if event.kind == "update" { return }
+            guard ["escape", "udp", "dns", "repair", "killed", "shield", "leftover", "exit", "outside", "update"].contains(event.kind) else { return }
+            let note = DaemonNote(event, shield: session?.isolation.status?.shield, labels: NetworkCheck.interfaceLabels())
+            session?.recordEntry(note.title, detail: note.detail, kind: note.kind)
             if event.kind == "outside" { session?.closedOutsideAt = event.date }
-            if event.kind != "udp" { GuardNotifications.shared.report(title: "隔离保护", detail: event.detail) }
+            if note.notify { GuardNotifications.shared.report(title: event.hit == nil ? "隔离保护" : note.title, detail: note.detail) }
         }
         model.start()
         session.isolation.monitor()

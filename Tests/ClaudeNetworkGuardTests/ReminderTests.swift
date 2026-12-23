@@ -44,11 +44,11 @@ final class ReminderTests: XCTestCase {
 
     func testWhileRunning() {
         var shield = ControlStatus.Shield()
-        shield.programs = ["Google Chrome"]
         shield.uncovered = ["a.claude.ai"]
         let now = Date()
+        shield.note(.init(.program, caller: .init(app: "/Applications/Google Chrome.app"), interface: "en0", at: now))
         XCTAssertEqual(Reminder.whileRunning(shield: shield, closedOutsideAt: now.addingTimeInterval(-60), mode: .vpn, around: Surroundings(otherClaude: 1, dnsProxy: true), now: now).map(\.id),
-                       ["shield", "uncovered", "relaunch", "dns", "terminal"])
+                       ["shield-Google Chrome", "uncovered", "relaunch", "dns", "terminal"])
         XCTAssertEqual(Reminder.whileRunning(shield: .init(), closedOutsideAt: now.addingTimeInterval(-3600), mode: .usb, around: .init(), now: now), [], "半小时后不再提")
     }
 

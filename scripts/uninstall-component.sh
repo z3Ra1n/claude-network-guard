@@ -11,7 +11,7 @@ fi
 # 守护进程收到停止信号前先撤销会话（含 DNS 还原）
 printf '{"command":"release"}\n' | nc -U -w 2 /var/run/appnetworkguard/control.sock >/dev/null 2>&1
 launchctl bootout "system/$label" 2>/dev/null
-pkill -f /Library/PrivilegedHelperTools/AppNetworkGuard/guardrelay 2>/dev/null
+pkill -f '/Library/PrivilegedHelperTools/AppNetworkGuard/guard(relay|flows)' 2>/dev/null
 for part in rules nat; do for anchor in 300.AppNetworkGuard 301.AppNetworkGuardSockets 302.AppNetworkGuardService; do pfctl -q -a "com.apple/${anchor}" -F "$part" 2>/dev/null; done; done
 left=""
 for anchor in 300.AppNetworkGuard 301.AppNetworkGuardSockets 302.AppNetworkGuardService; do

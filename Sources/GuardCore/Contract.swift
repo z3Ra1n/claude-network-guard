@@ -5,12 +5,13 @@ import Foundation
 public enum GuardContract {
     public static let version = "0.9.3"
     /// 每次改动组件行为都要换。界面和安装脚本按它判断前后台是不是同一份构建，不只看版本号。
-    public static let build = "0.9.3-5"
+    public static let build = "0.9.3-6"
     public static let group = "appnetguard"
     public static let directory = "/Library/PrivilegedHelperTools/AppNetworkGuard"
     public static let runner = directory + "/guardrun"
     public static let checker = directory + "/guardcheck"
     public static let relay = directory + "/guardrelay"
+    public static let flows = directory + "/guardflows"
     public static let stateDirectory = "/var/db/appnetworkguard"
     public static let ownerFile = stateDirectory + "/owner"
     public static let socket = "/var/run/appnetworkguard/control.sock"
@@ -76,8 +77,10 @@ public struct ControlStatus: Codable, Sendable, Equatable {
         public let date: Date
         public let kind: String
         public let detail: String
-        public init(kind: String, detail: String, date: Date = Date(), id: UUID = UUID()) {
-            self.kind = kind; self.detail = detail; self.date = date; self.id = id
+        /// 拦下的是 Shield.caught 里的哪一条。界面据此写出是谁、怎么办。
+        public var hit: String?
+        public init(kind: String, detail: String, hit: String? = nil, date: Date = Date(), id: UUID = UUID()) {
+            self.kind = kind; self.detail = detail; self.hit = hit; self.date = date; self.id = id
         }
     }
     public struct Day: Codable, Sendable, Equatable, Identifiable {
@@ -96,28 +99,52 @@ public struct ControlStatus: Codable, Sendable, Equatable {
         /// 落在共享 CDN 上、按地址拦会误伤其他网站的域名。
         public var uncovered: [String] = []
         public var blockedPackets: UInt64 = 0
-        /// 想从其他线路连接该服务而被拦的程序（尽力识别）。
-        public var programs: [String] = []
-        /// 每个想从其他线路连的程序一条；program 为空表示拦到了但没认出来。旧组件没有这一项。
-        public var hits: [Hit]?
+        /// 拦下的东西，每个来源一条。旧组件叫 hits，内容不一样，所以换了名字。
+        public var caught: [Hit]?
+        /// 认软件用的 guardflows 工作正常（后台看到了自己发起的测试连接）。
+        public var traced: Bool?
 
         public struct Hit: Codable, Sendable, Equatable, Identifiable {
-            public var id: String { (program ?? "?") + "|" + (interface ?? "?") }
+            public enum Source: String, Codable, Sendable {
+                /// 认出了软件。
+                case program
+                /// 旧连接断开时剩下的包，不属于任何正在运行的软件。
+                case leftover
+                /// 想连 Claude，但这台 Mac 上没有软件对得上：虚拟机、借这台 Mac 上网的设备，或 ping 之类。
+                case foreign
+                /// 当时认不了。
+                case unknown
+            }
+            public var id: String { [source.rawValue, program ?? "", interface ?? ""].joined(separator: "|") }
+            public let source: Source
             public let program: String?
-            /// 认出程序时是它实际用的网卡；没认出时是当时的 Mac 默认网卡。
+            /// 所属 App 的路径。
+            public let app: String?
+            /// 是 App 里的命令行工具，或单独的后台程序时，它的名字和路径。
+            public let tool: String?
+            public let path: String?
+            /// 认出软件时是它实际用的网卡；没认出时是当时的 Mac 默认网卡。
             public let interface: String?
+            /// 那段地址上的网站，短的在前。多于一个时分不出是哪个。
+            public var sites: [String]
             public let first: Date
             public var last: Date
-            public init(program: String?, interface: String?, first: Date, last: Date) {
-                self.program = program; self.interface = interface; self.first = first; self.last = last
+
+            public init(_ source: Source, caller: ServiceCaller? = nil, interface: String?, sites: [String] = [], at date: Date) {
+                self.source = source
+                program = caller?.name; app = caller?.app; tool = caller?.tool; path = caller?.path
+                self.interface = interface; self.sites = sites
+                first = date; last = date
             }
         }
 
-        public mutating func note(_ program: String?, interface: String?, at date: Date) {
-            var list = hits ?? []
-            let hit = Hit(program: program, interface: interface, first: date, last: date)
-            if let index = list.firstIndex(where: { $0.id == hit.id }) { list[index].last = date } else { list.append(hit) }
-            hits = Array(list.suffix(20))
+        public mutating func note(_ hit: Hit) {
+            var list = caught ?? []
+            if let index = list.firstIndex(where: { $0.id == hit.id }) {
+                list[index].last = hit.last
+                list[index].sites = hit.sites
+            } else { list.append(hit) }
+            caught = Array(list.suffix(20))
         }
         public init() {}
     }

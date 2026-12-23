@@ -27,8 +27,11 @@ final class SnapshotTests: XCTestCase {
         shield.verified = true
         armed.shield = shield
         var warned = armed
-        warned.shield?.programs = ["Google Chrome Helper"]; warned.shield?.blockedPackets = 12
-        warned.shield?.note("Google Chrome Helper", interface: "en0", at: Date())
+        warned.shield?.blockedPackets = 12; warned.shield?.traced = true
+        let sites = ["claude.ai", "claude.com", "anthropic.com"]
+        warned.shield?.note(.init(.leftover, interface: "en0", sites: sites, at: Date().addingTimeInterval(-300)))
+        warned.shield?.note(.init(.program, caller: .init(app: "/System/Applications/Utilities/Terminal.app", tool: "claude"), interface: "en0", sites: sites, at: Date().addingTimeInterval(-60)))
+        warned.shield?.note(.init(.program, caller: .init(app: "/Applications/Safari.app"), interface: "en0", sites: sites, at: Date()))
         var blocked = armed
         blocked.state = .blocked; blocked.reason = "line_lost"
 
@@ -65,7 +68,13 @@ final class SnapshotTests: XCTestCase {
         try shot("vpn-first", status: idle, tunnel: true) { $0.preview(claude: ready, mode: .usb) }
         try shot("vpn-failed", status: idle, tunnel: true) { $0.preview(claude: ready, mode: .usb, check: check, seen: true, approved: true, issue: .vpnFailed) }
         try shot("start-failed", status: idle) { $0.preview(claude: ready, mode: .usb, check: check, seen: true, approved: true, title: "USB 没有联网", detail: "", issue: .init(title: "USB 没有联网", detail: "en7 已连接，但无法访问外网。请检查手机信号和流量。")) }
-        try shot("details", page: .details, status: armed, height: 1120) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, title: "", detail: "", proof: proof, exit: exit) }
+        try shot("details", page: .details, status: warned, height: 1120) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, title: "", detail: "", proof: proof, exit: exit) }
+        let notes = (warned.shield?.caught ?? []).map { hit in
+            DaemonNote(.init(kind: hit.source == .leftover ? "leftover" : "shield", detail: "旧连接断开时剩下的 1 个包（claude.ai、claude.com、anthropic.com 等），不属于任何正在运行的软件，已拦截；最近断开的是 guardrelay，3 秒前", hit: hit.id),
+                       shield: warned.shield, labels: ["en0": "Wi-Fi"])
+        }
+        let records = notes.map { GuardSession.Entry(message: $0.title, detail: $0.detail, kind: $0.kind) } + [GuardSession.Entry(message: "USB 专线会话进行中", detail: nil, kind: .start)]
+        try shot("records", page: .activity, status: warned, height: 560) { $0.preview(claude: ready, mode: .usb, running: .current, usb: true, title: "", detail: "", proof: proof, exit: exit, records: records) }
         try shot("settings", page: .settings, status: idle, height: 1120) { $0.preview(claude: ready, mode: .usb) }
         try shot("help", page: .help, status: idle, height: 1420) { $0.preview(claude: ready, mode: .usb) }
         try shot("small", status: idle, around: .init(dnsProxy: true), width: 840, height: 628) { $0.preview(claude: ready, mode: .usb, check: check, seen: true) }

@@ -63,7 +63,7 @@ final class HealthOverviewTests: XCTestCase {
         XCTAssertEqual(usb(armed { $0.exitCheckedAt = nil }, proof: good).tone, .warning)
         XCTAssertEqual(usb(armed { $0.shield = nil }, proof: good).tone, .warning)
         XCTAssertEqual(usb(armed { $0.shield?.verified = false }, proof: good).tone, .warning)
-        XCTAssertEqual(usb(armed { $0.shield?.programs = ["ego"] }, proof: good).tone, .warning)
+        XCTAssertEqual(usb(armed { $0.shield?.note(.init(.program, caller: .init(tool: "ego"), interface: "en0", at: now)) }, proof: good).tone, .warning)
         XCTAssertEqual(usb(armed { $0.events = [.init(kind: "udp", detail: "", date: self.now)] }, proof: good).tone, .warning)
         XCTAssertEqual(usb(armed(), busy: "正在准备", proof: nil).tone, .neutral)
     }
@@ -222,25 +222,26 @@ final class HealthOverviewTests: XCTestCase {
     func testOtherSoftwareOnlyShownWhenSomethingHappened() {
         var shield = ControlStatus.Shield()
         shield.verified = true
-        XCTAssertNil(HealthOverview.others(shield, app: "Claude", labels: [:]))
+        XCTAssertNil(HealthOverview.others(shield, app: "Claude", labels: [:], now: now))
         shield.blockedPackets = 3
-        shield.programs = ["ego"]
-        shield.note("ego", interface: "en0", at: now)
-        shield.note("ego", interface: "en0", at: now.addingTimeInterval(5))
-        shield.note(nil, interface: "utun9", at: now)
-        XCTAssertEqual(shield.hits?.count, 2)
-        let tile = HealthOverview.others(shield, app: "Claude", labels: ["en0": "Wi-Fi"])
+        XCTAssertNil(HealthOverview.others(shield, app: "Claude", labels: [:], now: now), "还没查清是谁之前不先报警")
+        let ego = ServiceCaller(app: "/Applications/ego lite.app")
+        shield.note(.init(.program, caller: ego, interface: "en0", sites: ["claude.ai", "claude.com"], at: now))
+        shield.note(.init(.program, caller: ego, interface: "en0", sites: ["claude.ai", "claude.com"], at: now.addingTimeInterval(5)))
+        shield.note(.init(.foreign, interface: "utun9", at: now))
+        XCTAssertEqual(shield.caught?.count, 2)
+        let tile = HealthOverview.others(shield, app: "Claude", labels: ["en0": "Wi-Fi"], now: now)
         XCTAssertEqual(tile?.tone, .warning)
-        XCTAssertTrue(tile?.details.first?.contains("ego：想走 Wi-Fi（en0）") == true)
-        XCTAssertTrue(tile?.details.last?.contains("没认出是哪个软件") == true && tile?.details.last?.contains("VPN 或系统隧道（utun9）") == true)
+        XCTAssertEqual(tile?.value, "已拦下：ego lite、来历不明的连接")
+        XCTAssertTrue(tile?.details.first?.contains("ego lite：Wi-Fi（en0） → claude.ai、claude.com 等共用的地址") == true)
+        XCTAssertTrue(tile?.details.last?.contains("VPN 或系统隧道（utun9）") == true)
         shield.verified = false
-        XCTAssertNotNil(HealthOverview.others(shield, app: "Claude", labels: [:]))
+        XCTAssertNotNil(HealthOverview.others(shield, app: "Claude", labels: [:], now: now))
     }
 
-    /// 旧组件的状态里没有 hits，新界面也要能读。
     func testOldComponentStatusStillDecodes() throws {
         let old = Data(#"{"verified":true,"networks":[],"uncovered":[],"blockedPackets":1,"programs":["ego"]}"#.utf8)
-        XCTAssertNil(try JSONDecoder().decode(ControlStatus.Shield.self, from: old).hits)
+        XCTAssertNil(try JSONDecoder().decode(ControlStatus.Shield.self, from: old).caught)
     }
 
     /// 热点和 VPN 的默认线路就是所选线路：验证包要能被数到，真正的拦截仍只放行所选线路。

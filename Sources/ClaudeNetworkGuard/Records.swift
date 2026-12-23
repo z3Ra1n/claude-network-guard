@@ -67,6 +67,7 @@ enum RecordKind: String, Codable, CaseIterable, Sendable {
             if detail.contains("清掉") { return ("拦截规则被清掉，已重新装载", .warning) }
             if detail.contains("失败") { return ("拦截规则没能更新", .warning) }
             return ("拦下保护外的连接", .blocked)
+        case "leftover": return ("拦下了旧连接剩下的包", .progress)
         case "outside": return ("关掉了保护外打开的 Claude", .blocked)
         case "update": return ("拦下保护外打开 Claude", .blocked)
         case "escape": return ("封锁了保护外的子程序联网", .blocked)

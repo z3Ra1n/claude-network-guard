@@ -86,7 +86,7 @@ struct RecordRowView: View {
                     }
                 }
                 if let detail = record.detail, !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(record.kind == .blocked ? 3 : 1).truncationMode(.tail)
                 }
             }
             Spacer(minLength: 0)

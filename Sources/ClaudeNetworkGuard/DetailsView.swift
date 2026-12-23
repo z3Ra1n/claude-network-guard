@@ -44,7 +44,13 @@ struct DetailsView: View {
                 if let open = status.allowed, !open.isEmpty { FactRow(title: "放行的内网地址", value: open.joined(separator: "、")) }
                 if let shield = status.shield {
                     FactRow(title: "拦住保护外的软件连 Claude", value: shield.verified ? "已验证生效" : "还没验证")
-                    if shield.blockedPackets > 0 { FactRow(title: "已拦下", value: "\(shield.blockedPackets) 个包" + (shield.programs.isEmpty ? "，没认出是哪个软件" : "：" + shield.programs.joined(separator: "、"))) }
+                    FactRow(title: "认出拦下的是哪个软件", value: shield.traced == true ? "已验证可用" : "看不全，有的可能认不出来")
+                    if shield.blockedPackets > 0 { FactRow(title: "已拦下", value: "\(shield.blockedPackets) 个包") }
+                    let labels = NetworkCheck.interfaceLabels()
+                    ForEach((shield.caught ?? []).sorted { $0.last > $1.last }) { hit in
+                        let caller = BlockedCaller(hit)
+                        FactRow(title: caller.name, value: caller.trace(labels))
+                    }
                     if !shield.uncovered.isEmpty { FactRow(title: "拦不到（和别的网站共用地址）", value: shield.uncovered.joined(separator: "、")) }
                 }
             }

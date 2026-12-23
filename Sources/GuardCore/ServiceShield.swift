@@ -79,33 +79,80 @@ public enum ServiceShield {
     public static func isShared(_ address: AddressBlock) -> Bool { shared.contains { $0.contains(address) } }
     public static func isBlockable(_ address: AddressBlock) -> Bool { !isShared(address) && !local.contains { $0.contains(address) } }
 
-    public static func rules(interface: String?, address: String = "", networks: [AddressBlock], canaryAnywhere: Bool = false) -> String {
+    /// 一条拦截规则数到的包：是哪种包、发往哪一段地址。不带 $dstaddr 的旧式规则两项都没有。
+    public struct Block: Hashable, Sendable {
+        public enum Kind: String, Sendable {
+            /// 想新开一个 TCP 连接。
+            case new
+            /// 已有 TCP 连接的包：保护前就连着的，或旧连接断开时剩下的。
+            case old
+            /// 其余全部：UDP（含 QUIC）、ping 等。
+            case other
+        }
+        public let kind: Kind?
+        public let network: AddressBlock?
+        public init(kind: Kind?, network: AddressBlock?) { self.kind = kind; self.network = network }
+    }
+
+    /// traced：在原来那条“全部拦下”之前，先把 TCP 包按新旧连接分开数。三条拦的是同一批地址、动作都是丢弃，
+    /// 所以拦住的东西一个不多、一个不少，只是能看出拦到的是什么。
+    public static func rules(interface: String?, address: String = "", networks: [AddressBlock], canaryAnywhere: Bool = false, traced: Bool = true) -> String {
         // 断线时不留任何例外：网卡名可能被别的设备重新占用。
         let target = interface.map { " on ! \($0)" } ?? ""
         // 所选线路就是默认线路时（VPN / 热点），验证用的包必然从它出去，带网卡条件就永远数不到。
         var lines = ["block drop out quick\(canaryAnywhere ? "" : target) inet from any to \(canary) label \"\(canaryLabel)\""]
-        func add(_ condition: String, _ family: String, _ list: [AddressBlock]) {
+        func add(_ condition: String, _ family: String, _ source: String, _ list: [AddressBlock]) {
             guard !list.isEmpty else { return }
-            lines.append("block drop out quick\(condition) \(family) to { \(list.map(\.description).sorted().joined(separator: " ")) } label \"\(label)\"")
+            let to = "from \(source) to { \(list.map(\.description).sorted().joined(separator: " ")) }"
+            func line(_ proto: String, _ flags: String, _ kind: Block.Kind?) {
+                lines.append("block drop out quick\(condition) \(family)\(proto) \(to)\(flags) label \"\(label)\(kind.map { ":\($0.rawValue):$dstaddr" } ?? "")\"")
+            }
+            if traced {
+                line(" proto tcp", " flags S/SA", .new)
+                line(" proto tcp", "", .old)
+            }
+            line("", "", traced ? .other : nil)
         }
         let v4 = networks.filter(\.isIPv4), v6 = networks.filter { !$0.isIPv4 }
-        add(target, "inet from any", v4)
-        add(target, "inet6 from any", v6)
+        add(target, "inet", "any", v4)
+        add(target, "inet6", "any", v6)
         // 热点模式：同一块网卡换了网络，源地址就会变。
         if let interface, !address.isEmpty {
-            add(" on \(interface)", "inet from ! \(address)", v4)
-            add(" on \(interface)", "inet6 from any", v6)
+            add(" on \(interface)", "inet", "! \(address)", v4)
+            add(" on \(interface)", "inet6", "any", v6)
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
     /// pfctl -s labels 的输出：每条规则一行“标签 评估 包数 字节 …”。
-    public static func packets(in labels: String, label: String) -> UInt64? {
-        let counts = labels.split(separator: "\n").compactMap { line -> UInt64? in
+    private static func counters(in labels: String) -> [(label: Substring, packets: UInt64)] {
+        labels.split(separator: "\n").compactMap { line in
             let fields = line.split(separator: " ")
-            return fields.count >= 3 && fields[0] == label ? UInt64(fields[2]) : nil
+            return fields.count >= 3 ? UInt64(fields[2]).map { (fields[0], $0) } : nil
         }
+    }
+
+    public static func packets(in labels: String, label: String) -> UInt64? {
+        let counts = counters(in: labels).filter { $0.label == label }.map(\.packets)
         return counts.isEmpty ? nil : counts.reduce(0, +)
+    }
+
+    /// 服务拦截各数到多少包。
+    public static func blocks(in labels: String) -> [Block: UInt64] {
+        counters(in: labels).reduce(into: [:]) { result, item in
+            // 标签写成“angservice:new:2607:6bc0::/48”，地址里也有冒号，所以只切前两刀。
+            let parts = item.label.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts[0] == label else { return }
+            let block = Block(kind: parts.count > 1 ? Block.Kind(rawValue: String(parts[1])) : nil,
+                              network: parts.count > 2 ? AddressBlock(String(parts[2])) : nil)
+            result[block, default: 0] += item.packets
+        }
+    }
+
+    /// 这段地址上是哪些网站，短的在前。
+    public static func sites(in network: AddressBlock?, names: [String: Set<AddressBlock>]) -> [String] {
+        guard let network else { return [] }
+        return names.filter { $0.value.contains(where: network.contains) }.keys.sorted { ($0.count, $0) < ($1.count, $1) }
     }
 
     public static func exitAddress(in trace: String) -> String? {

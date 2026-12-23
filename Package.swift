@@ -9,6 +9,7 @@ let package = Package(
         .target(name: "GuardCore"),
         .executableTarget(name: "guardnetd", dependencies: ["GuardCore", "BoundTransport"]),
         .executableTarget(name: "guardrelay"),
+        .executableTarget(name: "guardflows", linkerSettings: [.linkedFramework("CoreFoundation")]),
         .target(name: "GuardConfine"),
         .executableTarget(name: "guardrun", dependencies: ["GuardConfine"]),
         .executableTarget(name: "guardshell", dependencies: ["GuardConfine"]),

@@ -37,13 +37,15 @@ public enum ProcessAudit {
     public static func processes() -> [ProcessEntry] {
         var pids = [pid_t](repeating: 0, count: 8192)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
-        return pids.prefix(max(0, Int(count))).compactMap { pid in
-            var info = proc_bsdshortinfo()
-            let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
-            guard pid > 0, proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size, info.pbsi_status != UInt32(SZOMB) else { return nil }
-            let name = withUnsafeBytes(of: info.pbsi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return ProcessEntry(pid: pid, uid: info.pbsi_uid, gid: info.pbsi_gid, realGID: info.pbsi_rgid, name: name)
-        }
+        return pids.prefix(max(0, Int(count))).compactMap(entry)
+    }
+
+    public static func entry(_ pid: pid_t) -> ProcessEntry? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size, info.pbsi_status != UInt32(SZOMB) else { return nil }
+        let name = withUnsafeBytes(of: info.pbsi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return ProcessEntry(pid: pid, uid: info.pbsi_uid, gid: info.pbsi_gid, realGID: info.pbsi_rgid, name: name)
     }
 
     /// 进程是否已停住（SIGSTOP 生效）。进程已不存在或已成僵尸时返回 nil。
