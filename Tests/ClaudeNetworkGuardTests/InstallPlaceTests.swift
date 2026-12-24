@@ -22,4 +22,19 @@ final class InstallPlaceTests: XCTestCase {
         XCTAssertTrue(marked(other))
         XCTAssertFalse(InstallPlace.isReadOnly(bundle))
     }
+
+    /// 点「安装组件」时交给系统执行的那句话，参数要一个不差地传到脚本。这里去掉要密码的部分再执行。
+    func testAdminScriptPassesArgumentsUnchanged() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Guard's \"测试\" \\ $HOME \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("install component.sh")
+        try "printf '%s|' \"$0\" \"$@\"".write(to: script, atomically: true, encoding: .utf8)
+        let arguments = [script.path, folder.path, "501", "0.9.3-6"], suffix = " with administrator privileges"
+        let source = IsolationModel.adminScript(arguments)
+        XCTAssertTrue(source.hasSuffix(suffix))
+        let result = await NativeDiagnostics.command("/usr/bin/osascript", ["-e", String(source.dropLast(suffix.count))], timeout: 20)
+        XCTAssertEqual(result?.status, 0)
+        XCTAssertEqual(result?.text.trimmingCharacters(in: .newlines), arguments.map { $0 + "|" }.joined())
+    }
 }

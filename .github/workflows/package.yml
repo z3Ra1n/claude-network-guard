@@ -1,10 +1,7 @@
 name: 安装包
 
-on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
-  workflow_dispatch:
+# 发布新版前手动运行：编译安装包，再到干净的 Mac 上从头装一遍。
+on: workflow_dispatch
 
 permissions:
   contents: read
@@ -14,16 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: 跑测试
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - run: swift test
-
   build:
-    name: 编译安装包
+    name: 跑测试，编译安装包
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -32,6 +21,7 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v7
+      - run: swift test
       - run: scripts/make-dmg.sh
       # 证明这个安装包是从公开的源码编出来的：gh attestation verify Claude-Network-Guard.dmg --repo z3Ra1n/claude-network-guard
       - uses: actions/attest-build-provenance@v4
@@ -50,7 +40,7 @@ jobs:
       matrix:
         os: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

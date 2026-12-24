@@ -141,6 +141,13 @@ final class IsolationModel: ObservableObject {
     func install() { administer("install-component.sh", done: "隔离组件已安装。") }
     func uninstall() { administer("uninstall-component.sh", done: "隔离组件已移除。") }
 
+    /// 交给系统授权窗口执行的那句话：脚本路径在前，参数在后，有空格、引号也原样传过去。
+    nonisolated static func adminScript(_ arguments: [String]) -> String {
+        let command = (["/bin/bash"] + arguments.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }).joined(separator: " ")
+        let literal = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "do shell script \"\(literal)\" with prompt \"Claude Network Guard 需要管理员授权来管理网络隔离组件。\" with administrator privileges"
+    }
+
     private func administer(_ script: String, done: String) {
         guard !installing, let path = Bundle.main.url(forResource: script, withExtension: nil)?.path,
               let tools = Bundle.main.executableURL?.deletingLastPathComponent().path else {
@@ -150,10 +157,7 @@ final class IsolationModel: ObservableObject {
         installing = true
         message = nil
         Task {
-            func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            let command = "/bin/bash " + quoted(path) + " " + quoted(tools) + " \(getuid()) " + quoted(GuardContract.build)
-            let literal = command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            let source = "do shell script \"\(literal)\" with prompt \"Claude Network Guard 需要管理员授权来管理网络隔离组件。\" with administrator privileges"
+            let source = Self.adminScript([path, tools, "\(getuid())", GuardContract.build])
             let result = await NativeDiagnostics.command("/usr/bin/osascript", ["-e", source], timeout: 180)
             let text = result?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             message = result?.status == 0 ? done : text.isEmpty ? "没有完成，可能取消了授权。" : text
