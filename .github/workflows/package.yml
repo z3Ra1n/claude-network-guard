@@ -16,7 +16,7 @@ concurrency:
 jobs:
   test:
     name: 跑测试
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -24,7 +24,7 @@ jobs:
 
   build:
     name: 编译安装包
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     permissions:
       contents: read
