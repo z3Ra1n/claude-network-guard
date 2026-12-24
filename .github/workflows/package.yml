@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   build:
-    name: 跑测试，编译安装包
+    name: 编译安装包，跑测试
     if: ${{ !inputs.run }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       contents: read
@@ -27,7 +27,6 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v7
-      - run: swift test
       - run: scripts/make-dmg.sh
       # 证明这个安装包是从公开的源码编出来的：gh attestation verify Claude-Network-Guard.dmg --repo z3Ra1n/claude-network-guard
       - uses: actions/attest-build-provenance@v4
@@ -37,6 +36,7 @@ jobs:
         with:
           name: Claude-Network-Guard
           path: build/Claude-Network-Guard.dmg
+      - run: swift test
 
   clean-mac:
     name: 没有 Xcode 的 Mac 从头装一遍（${{ matrix.os }}）

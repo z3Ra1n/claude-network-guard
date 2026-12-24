@@ -19,6 +19,30 @@ launch() { limit 20 open "$1"; }
 running() { pgrep -x ClaudeNetworkGuard > /dev/null; }
 # 被系统拦住时，进程已经建好但停着不动，所以看有没有窗口。
 windows() { limit 15 osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.import("CoreGraphics"); const ids = ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier("'"$bundle"'")).map(a => a.processIdentifier); ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))).filter(w => ids.includes(w.kCGWindowOwnerPID)).length'; }
+# 列出某个程序窗口里的按钮；给了按钮名就点它。
+buttons() { limit 45 osascript - "$@" 2>/dev/null <<'AS'
+on run argv
+  set found to ""
+  tell application "System Events" to tell process (item 1 of argv)
+    repeat with e in (entire contents of window 1)
+      try
+        if role of e is "AXButton" then
+          set t to name of e
+          if t is missing value or t is "" then set t to description of e
+          if (count of argv) > 1 and t is (item 2 of argv) then
+            click e
+            return "点了 " & t
+          end if
+          set found to found & t & " | "
+        end if
+      end try
+    end repeat
+  end tell
+  if (count of argv) > 1 then error "没找到"
+  return found
+end run
+AS
+}
 quit() { limit 15 osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier("'"$bundle"'")).forEach(a => a.terminate)' > /dev/null 2>&1; sleep 3; }
 ask() { printf '%s\n' "$1" | nc -U -w "${2:-5}" /var/run/appnetworkguard/control.sock; }
 reach() { nc -z -G 5 -w 5 "$1" 443 > /dev/null 2>&1; }
@@ -45,13 +69,17 @@ spctl --assess --type execute -vv "$app" 2>&1 | sed 's/^/   系统判断：/'
 # 系统弹窗等人点的时候 open 不会返回，到点放弃。
 launch "$app"; shot 1-blocked
 [ "$(windows)" = 0 ]; check "用户放行之前，系统不让它运行" $?
+buttons CoreServicesUIAgent Done || limit 15 osascript -e 'tell application "System Events" to get name of every process whose (count of windows) > 0'
 launch "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 5; shot 2-open-anyway
+echo "   设置里的按钮：$(buttons "System Settings")"
 killall "System Settings" CoreServicesUIAgent 2>/dev/null; killall -9 ClaudeNetworkGuard 2>/dev/null; sleep 2
 
 echo "== 3. 用户点了「仍要打开」之后（这里直接去掉 App 本身的下载标记，自带的小工具还留着）"
 xattr -d com.apple.quarantine "$app"; xattr -d com.apple.quarantine "$app/Contents/MacOS/ClaudeNetworkGuard"
 launch "$app"; sleep 6; shot 3-first-run
 [ "$(windows)" -gt 0 ] && running; check "App 能打开，没有闪退" $?
+buttons ClaudeNetworkGuard 我知道了; sleep 2; shot 3-home
+buttons ClaudeNetworkGuard | grep -c "安装组件" > /dev/null; check "首页有「安装组件」按钮" $?
 not xattr -p com.apple.quarantine "$app/Contents/MacOS/guardwatch" > /dev/null 2>&1; check "App 去掉了自带小工具上的下载标记" $?
 [ "$("$app/Contents/Resources/guard-shell.sh" 2>&1)" = "还没安装隔离组件" ]; check "自带的终端脚本能运行" $?
 
