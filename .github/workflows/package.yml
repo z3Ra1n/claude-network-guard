@@ -1,18 +1,24 @@
 name: 安装包
 
 # 发布新版前手动运行：编译安装包，再到干净的 Mac 上从头装一遍。
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 只重测某次已经编译好的安装包，填那次运行的编号；留空就重新编译
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: package
+  group: package-${{ inputs.run }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: 跑测试，编译安装包
+    if: ${{ !inputs.run }}
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
@@ -35,6 +41,7 @@ jobs:
   clean-mac:
     name: 没有 Xcode 的 Mac 从头装一遍（${{ matrix.os }}）
     needs: build
+    if: ${{ !cancelled() && (inputs.run || needs.build.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +53,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: Claude-Network-Guard
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: .github/clean-mac.sh Claude-Network-Guard.dmg
       - uses: actions/upload-artifact@v7
         if: always()
