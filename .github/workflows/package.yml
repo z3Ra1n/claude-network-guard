@@ -1,0 +1,64 @@
+name: 安装包
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 跑测试
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test
+
+  build:
+    name: 编译安装包
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/make-dmg.sh
+      # 证明这个安装包是从公开的源码编出来的：gh attestation verify Claude-Network-Guard.dmg --repo z3Ra1n/claude-network-guard
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: build/Claude-Network-Guard.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Claude-Network-Guard
+          path: build/Claude-Network-Guard.dmg
+
+  clean-mac:
+    name: 没有 Xcode 的 Mac 从头装一遍（${{ matrix.os }}）
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Claude-Network-Guard
+      - run: .github/clean-mac.sh Claude-Network-Guard.dmg
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots

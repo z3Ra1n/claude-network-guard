@@ -26,21 +26,20 @@ if [ -z "$gid" ]; then
 fi
 [ "$gid" -ge 100 ] || { echo "隔离组编号异常"; exit 70; }
 
+# 打包时已经签过名，复制过来核对无误就不重签：重签在没装开发工具的旧系统上不一定能做。
+sign() { xattr -c "$1"; codesign --verify --strict "$1" 2>/dev/null || codesign --force --sign - --identifier "local.appnetworkguard.$2" "$1"; }
+
 # 先把新版完整准备在旁边的目录里。这一步失败时旧组件完全没被动过，照常运行。
 rm -rf "$stage"
 trap 'rm -rf "$stage"' EXIT
 install -d -o root -g wheel -m 755 "$stage" "$stage/shell" "$state"
 for name in guardnetd guardrelay guardflows guardcheck; do install -o root -g wheel -m 755 "$source_dir/$name" "$stage/$name"; done
 install -o root -g appnetguard -m 2755 "$source_dir/guardrun" "$stage/guardrun"
-for name in guardnetd guardrelay guardflows guardcheck guardrun; do
-  xattr -c "$stage/$name"
-  codesign --force --sign - --identifier "local.appnetworkguard.$name" "$stage/$name"
-done
+for name in guardnetd guardrelay guardflows guardcheck guardrun; do sign "$stage/$name" "$name"; done
 chown root:appnetguard "$stage/guardrun"; chmod 2755 "$stage/guardrun"
 for name in zsh bash; do
   install -o root -g wheel -m 755 "$source_dir/guardshell" "$stage/shell/$name"
-  xattr -c "$stage/shell/$name"
-  codesign --force --sign - --identifier "local.appnetworkguard.guardshell" "$stage/shell/$name"
+  sign "$stage/shell/$name" guardshell
 done
 
 # 准备好了才切换：停旧服务，整个目录换成新版，旧版留作回滚。

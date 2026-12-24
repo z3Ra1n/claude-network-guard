@@ -69,10 +69,35 @@ private struct ReopenBridge: ViewModifier {
     }
 }
 
+enum InstallPlace {
+    /// 安装包是只读的；下载后没拖出来就打开，系统会让它在一个临时的只读位置运行。
+    static func isReadOnly(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+    }
+
+    /// 用户在系统设置里放行的是 App 本身，自带的小工具还留着“下载来的”标记，系统可能不让它们运行。能走到这里说明已经放行，由 App 去掉。
+    static func clearDownloadMark(in bundle: URL) {
+        let folder = bundle.appendingPathComponent("Contents/MacOS")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            removexattr(folder.appendingPathComponent(name).path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        }
+    }
+}
+
 @MainActor
 final class GuardAppDelegate: NSObject, NSApplicationDelegate {
     weak var session: GuardSession?
     var openWindow: OpenWindowAction?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard InstallPlace.isReadOnly(Bundle.main.bundleURL) else { return InstallPlace.clearDownloadMark(in: Bundle.main.bundleURL) }
+        let alert = NSAlert()
+        alert.messageText = "先把 Guard 拖进「应用程序」"
+        alert.informativeText = "现在是从安装包或下载文件夹里直接打开的，没法正常使用。拖进去以后，再从「应用程序」里打开。"
+        alert.addButton(withTitle: "知道了")
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
 
     /// 点程序坞图标，或在「应用程序」里再打开一次。窗口关掉后 Guard 仍在运行，系统默认不会重开窗口，这里叫回来。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
