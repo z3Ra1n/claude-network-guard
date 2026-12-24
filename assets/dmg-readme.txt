@@ -22,5 +22,5 @@ https://github.com/z3Ra1n/claude-network-guard
 
 卸载：在 Guard 的「设置」里点「移除…」移除组件，退出 Guard，再把它拖进废纸篓。
 
-要求：Apple 芯片的 Mac，macOS 13 或更新。
+要求：Apple 芯片的 Mac，macOS 13 或更新，已经装好官方的 Claude Desktop。
 防不住什么、哪些情况没测过，看 GitHub 页面上的 BOUNDARIES.md。

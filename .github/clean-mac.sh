@@ -73,7 +73,7 @@ launch "$app"; shot 1-blocked
 [ "$(windows)" = 0 ]; check "用户放行之前，系统不让它运行" $?
 echo "   $(ui CoreServicesUIAgent Done)"
 launch "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 5; shot 2-open-anyway
-echo "   设置里的字：$(ui "System Settings" | tail -c 700)"
+settings="$(ui "System Settings")"; grep -q "was blocked to protect" <<< "$settings"; check "系统设置里出现「仍要打开」那一栏" $?
 killall "System Settings" CoreServicesUIAgent 2>/dev/null; killall -9 ClaudeNetworkGuard 2>/dev/null; sleep 2
 
 echo "== 3. 用户点了「仍要打开」之后（这里直接去掉 App 本身的下载标记，自带的小工具还留着）"
@@ -82,7 +82,7 @@ launch "$app"; sleep 6; shot 3-first-run
 [ "$(windows)" -gt 0 ] && running; check "App 能打开，没有闪退" $?
 # 「我知道了」是默认按钮，按回车等于点它。
 limit 15 osascript -e 'tell application "System Events" to tell process "ClaudeNetworkGuard"' -e 'set frontmost to true' -e 'delay 1' -e 'key code 36' -e 'end tell' > /dev/null; sleep 3; shot 3-home
-home="$(ui ClaudeNetworkGuard)"; grep -q "还没安装隔离组件" <<< "$home"; check "首页提示要装组件" $?; echo "   首页的字：$(tail -c 700 <<< "$home")"
+home="$(ui ClaudeNetworkGuard)"; grep -q "隔离组件 | 没有安装" <<< "$home"; ok=$?; check "首页提示组件没有安装" $ok; [ "$ok" = 0 ] || echo "   首页的字：$home"
 not xattr -p com.apple.quarantine "$app/Contents/MacOS/guardwatch" > /dev/null 2>&1; check "App 去掉了自带小工具上的下载标记" $?
 [ "$("$app/Contents/Resources/guard-shell.sh" 2>&1)" = "还没安装隔离组件" ]; check "自带的终端脚本能运行" $?
 
