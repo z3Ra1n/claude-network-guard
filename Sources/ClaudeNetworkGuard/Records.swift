@@ -140,6 +140,16 @@ struct RecordDay: Identifiable, Equatable {
 }
 
 enum RecordList {
+    /// 每一类各留最近 60 条，新的在前。合在一起算的话，网络变化一多，就会把「拦下了谁」挤掉。
+    static func trimmed(_ entries: [GuardSession.Entry], each limit: Int = 60) -> [GuardSession.Entry] {
+        var counts: [RecordKind: Int] = [:]
+        return entries.filter { entry in
+            let count = counts[Record(entry).kind, default: 0] + 1
+            counts[Record(entry).kind] = count
+            return count <= limit
+        }
+    }
+
     /// 按天分组，新的在前；同一天里连续几条标题、细节、种类都一样的合成一行。
     static func days(_ records: [Record], calendar: Calendar = .current) -> [RecordDay] {
         var days: [RecordDay] = []

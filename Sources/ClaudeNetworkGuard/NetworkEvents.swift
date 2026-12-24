@@ -5,17 +5,22 @@ import SystemConfiguration
 enum NetworkEvent: String, CaseIterable, Codable, Sendable {
     case path = "网络路径变化"
     case interface = "网卡或地址变化"
+    case wifi = "Wi-Fi 状态变化"
     case vpn = "VPN 配置或状态变化"
     case dns = "DNS 设置变化"
     case proxy = "系统代理变化"
     case sleep = "Mac 即将睡眠"
     case wake = "Mac 已唤醒"
 
+    /// 写不写进记录。Wi-Fi 的信号、扫描状态几十秒就变一次，只用来触发核对；换了网络时地址也会变，那条会记。
+    var isRecorded: Bool { self != .wifi }
+
     static func classify(_ keys: [String]) -> Set<Self> {
         Set(keys.compactMap { key in
             if key.hasSuffix("/DNS") { return .dns }
             if key.hasSuffix("/Proxies") { return .proxy }
             if ["/VPN", "/PPP", "/IPSec"].contains(where: { key.hasSuffix($0) }) { return .vpn }
+            if key.hasSuffix("/AirPort") { return .wifi }
             if key.contains("/Interface/") { return .interface }
             if key.hasSuffix("/IPv4") || key.hasSuffix("/IPv6") { return .path }
             return nil

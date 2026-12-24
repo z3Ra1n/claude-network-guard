@@ -105,4 +105,23 @@ final class RecordsTests: XCTestCase {
                        "2026-12-12 16:17:31  拦下保护外的连接 · 保护外的软件尝试连接")
         XCTAssertEqual(Record(title: "会话已停止", kind: .stop, date: date).line, "2026-12-12 16:17:31  会话已停止")
     }
+
+    /// 网络变化一分钟就可能来一条，不能把重要的挤掉。
+    func testNoiseNeverPushesOutImportantRecords() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func entry(_ message: String, _ kind: RecordKind?, _ minute: Int) -> GuardSession.Entry { .init(message: message, kind: kind, date: start.addingTimeInterval(Double(minute) * 60)) }
+        var entries = [entry("检查没有通过", nil, 1), entry("拦下了 Safari", .blocked, 0)]
+        for minute in 2..<600 { entries = RecordList.trimmed([entry(NetworkEvent.interface.rawValue, .network, minute)] + entries) }
+        XCTAssertEqual(entries.filter { $0.kind == .network }.count, 60)
+        XCTAssertEqual(entries.first?.date, start.addingTimeInterval(599 * 60), "留的是最近的")
+        XCTAssertEqual(entries.suffix(2).map(\.message), ["检查没有通过", "拦下了 Safari"])
+        XCTAssertEqual(entries.map(\.id), entries.sorted { $0.date > $1.date }.map(\.id))
+    }
+
+    /// Wi-Fi 信号变来变去不记；真的换了网卡或地址才记。
+    func testWiFiChatterIsCheckedButNotRecorded() {
+        XCTAssertEqual(NetworkEvent.classify(["State:/Network/Interface/en0/AirPort"]), [.wifi])
+        XCTAssertEqual(NetworkEvent.classify(["State:/Network/Interface/en0/AirPort", "State:/Network/Interface/en0/IPv4"]), [.wifi, .interface])
+        XCTAssertEqual(NetworkEvent.allCases.filter { !$0.isRecorded }, [.wifi])
+    }
 }

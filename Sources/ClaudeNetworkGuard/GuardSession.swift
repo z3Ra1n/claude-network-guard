@@ -184,7 +184,7 @@ final class GuardSession: ObservableObject {
             return Entry(message: item.message, date: item.date, id: id)
         }
         guard !recovered.isEmpty else { return }
-        entries = Array((entries + recovered).sorted { $0.date > $1.date }.prefix(120))
+        entries = RecordList.trimmed((entries + recovered).sorted { $0.date > $1.date })
         persistEntries()
     }
 
@@ -657,7 +657,7 @@ final class GuardSession: ObservableObject {
             settleUntil = now.addingTimeInterval(2)
         }
         lastNetworkEvent = event.rawValue
-        if now.timeIntervalSince(lastRecordedEvent[event] ?? .distantPast) >= 3 {
+        if event.isRecorded, now.timeIntervalSince(lastRecordedEvent[event] ?? .distantPast) >= 3 {
             lastRecordedEvent[event] = now
             recordEntry(event.rawValue, kind: .network)
         }
@@ -1105,8 +1105,7 @@ final class GuardSession: ObservableObject {
     func finishUSB(_ title: String, _ detail: String, vpn: Bool = false) { finishNative(title, detail, vpn: vpn) }
 
     func recordEntry(_ message: String, detail: String? = nil, kind: RecordKind? = nil) {
-        entries.insert(Entry(message: message, detail: detail, kind: kind ?? RecordKind.classify(message)), at: 0)
-        if entries.count > 120 { entries.removeLast(entries.count - 120) }
+        entries = RecordList.trimmed([Entry(message: message, detail: detail, kind: kind ?? RecordKind.classify(message))] + entries)
         persistEntries()
     }
 
