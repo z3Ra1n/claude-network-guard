@@ -35,7 +35,7 @@ enum Guide {
         Item(text: "Claude 要更新", detail: "在保护里直接更新。它退出装好后，Guard 先核对出口 IP，再在保护里重新打开。下载走所选线路，用手机会耗流量；信号差时下载会挤满线路，Guard 核对不到 IP 就会断网，等信号好些再更新。USB、热点保护中实测过真实更新，VPN 保护中还没实测。"),
         Item(text: "登录后有些页面打不开", detail: "多半是跳到了外部浏览器。把链接复制到 Claude 的内置浏览器里打开。"),
         Item(text: "Guard 闪退了", detail: "保护不受影响：断网和拦截由后台组件和系统内核执行。重开 Guard 接不回原来的会话，要先结束它再重新启动。"),
-        Item(text: "在终端里用 claude", detail: "平时不受保护。USB 保护时，先在终端里运行源码目录里的 ./guard-shell.sh，之后在这个终端里运行的 claude 才走 USB。测过它能经 USB 连上 Claude 的服务器，但没有登录后实际用过，不保证都能用。VPN、热点保护时，它和其他软件一样走所选线路，断线后被拦。"),
+        Item(text: "在终端里用 claude", detail: "平时不受保护。USB 保护时，先在终端里运行 \"/Applications/Claude Network Guard.app/Contents/Resources/guard-shell.sh\"（带引号），之后在这个终端里运行的 claude 才走 USB。测过它能经 USB 连上 Claude 的服务器，但没有登录后实际用过，不保证都能用。VPN、热点保护时，它和其他软件一样走所选线路，断线后被拦。"),
     ]
 
     static let limits = [

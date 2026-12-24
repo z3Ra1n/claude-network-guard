@@ -14,7 +14,7 @@ for name in ClaudeNetworkGuard guardnetd guardrelay guardflows guardrun guardshe
 done
 install -m 644 Info.plist "$bundle/Contents/Info.plist"
 install -m 644 assets/Guard.icns "$bundle/Contents/Resources/Guard.icns"
-install -m 755 scripts/install-component.sh scripts/uninstall-component.sh "$bundle/Contents/Resources/"
+install -m 755 scripts/install-component.sh scripts/uninstall-component.sh guard-shell.sh "$bundle/Contents/Resources/"
 for name in guardnetd guardrelay guardflows guardrun guardshell guardcheck guardwatch; do
   codesign --force --sign - --identifier "local.appnetworkguard.$name" "$bundle/Contents/MacOS/$name"
 done

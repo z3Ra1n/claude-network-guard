@@ -43,6 +43,7 @@ xattr -d com.apple.quarantine "$app"; xattr -d com.apple.quarantine "$app/Conten
 open "$app"; sleep 10; shot 3-first-run
 running; check "App 能打开，没有闪退" $?
 not xattr -p com.apple.quarantine "$app/Contents/MacOS/guardwatch" > /dev/null 2>&1; check "App 去掉了自带小工具上的下载标记" $?
+"$app/Contents/Resources/guard-shell.sh" 2>&1 | grep -q "还没安装隔离组件"; check "自带的终端脚本能运行" $?
 
 echo "== 4. 装后台组件（App 里点「安装组件」执行的就是这一句，这里用 sudo 代替输密码）"
 build="$(sed -nE 's/.*static let build = "([^"]+)".*/\1/p' Sources/GuardCore/Contract.swift)"

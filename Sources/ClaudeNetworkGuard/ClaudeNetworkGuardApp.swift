@@ -75,11 +75,12 @@ enum InstallPlace {
         (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
     }
 
-    /// 用户在系统设置里放行的是 App 本身，自带的小工具还留着“下载来的”标记，系统可能不让它们运行。能走到这里说明已经放行，由 App 去掉。
+    /// 用户在系统设置里放行的是 App 本身，自带的小工具和脚本还留着“下载来的”标记，系统可能不让它们运行。能走到这里说明已经放行，由 App 去掉。
     static func clearDownloadMark(in bundle: URL) {
-        let folder = bundle.appendingPathComponent("Contents/MacOS")
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-            removexattr(folder.appendingPathComponent(name).path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        for folder in ["Contents/MacOS", "Contents/Resources"].map(bundle.appendingPathComponent) {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                removexattr(folder.appendingPathComponent(name).path, "com.apple.quarantine", XATTR_NOFOLLOW)
+            }
         }
     }
 }

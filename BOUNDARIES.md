@@ -58,7 +58,7 @@ Guard 不保护账号、设备身份、登录历史或指纹。任何套餐都�
 2. 在下面这条命令打开的窗口里运行 `claude`，别的窗口不算：
 
 ```bash
-cd ~/ClaudeNetworkGuard && ./guard-shell.sh
+"/Applications/Claude Network Guard.app/Contents/Resources/guard-shell.sh"
 ```
 
 3. USB 会话结束前退出它。
