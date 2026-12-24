@@ -87,16 +87,16 @@ struct StartList: View {
 
 /// 遇到问题：默认收起，点开才看怎么办。
 struct ProblemList: View {
-    @State private var opened: Set<String> = []
+    @StateObject private var opened = ViewState<Set<String>>([])
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Guide.problems, id: \.self) { item in
-                let open = opened.contains(item.text)
+                let open = opened.value.contains(item.text)
                 VStack(alignment: .leading, spacing: 6) {
                     Button {
                         withAnimation(.easeOut(duration: 0.15)) {
-                            if open { opened.remove(item.text) } else { opened.insert(item.text) }
+                            if open { opened.value.remove(item.text) } else { opened.value.insert(item.text) }
                         }
                     } label: {
                         HStack {

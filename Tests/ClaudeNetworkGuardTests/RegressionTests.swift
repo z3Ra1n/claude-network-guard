@@ -51,4 +51,18 @@ final class RegressionTests: XCTestCase {
         XCTAssertFalse(proof(tcp: "3.3.3.3").passed(usb: "1.1.1.9", other: "2.2.2.9", exits: group))
         XCTAssertFalse(proof(tcp: "2.2.2.9").passed(usb: "1.1.1.9", other: "2.2.2.9", exits: group.union(["2.2.2.9"])))
     }
+
+    /// 说明里写着只要命令行工具就能安装，而这些写法要靠完整 Xcode 才带的插件，用了别人就编译不过。
+    func testSourcesBuildWithCommandLineToolsOnly() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertGreaterThan(files.count, 30)
+        for file in files {
+            for (number, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
+                let code = line.components(separatedBy: "//")[0]
+                XCTAssertNil(code.range(of: #"@(State|Entry|Animatable|Previewable|Model)\b|#(Preview|Predicate|Expression)\b"#, options: .regularExpression),
+                             "\(file.lastPathComponent):\(number + 1) 改用 ViewState 或普通写法")
+            }
+        }
+    }
 }
